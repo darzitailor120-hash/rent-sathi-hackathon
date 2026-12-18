@@ -1,5 +1,6 @@
 // Point every test at the isolated test database before any app module loads.
-process.loadEnvFile?.(new URL("../../.env", import.meta.url).pathname);
+import { fileURLToPath } from "node:url";
+process.loadEnvFile?.(fileURLToPath(new URL("../../.env", import.meta.url)));
 if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL is not set");
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 process.env.NODE_ENV = "test";

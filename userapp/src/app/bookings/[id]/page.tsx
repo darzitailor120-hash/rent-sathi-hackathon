@@ -5,7 +5,7 @@ import { CalendarPlus, ChevronRight, CircleCheck, CircleX, Download, HandCoins, 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiRequestError } from "@/lib/api";
-import { countdown, invoiceUrl, newKey, postIdem, statusKey, STATUS_TONE, type BookingView, type PaymentSession } from "@/lib/booking";
+import { countdown, invoiceUrl, newKey, postIdem, statusKey, STATUS_TONE, type BookingView } from "@/lib/booking";
 import { fmt, money, pkDateTime } from "@/lib/format";
 import type { MessageKey } from "@/i18n/messages";
 import { useI18n } from "@/components/i18n-provider";
@@ -33,7 +33,6 @@ export default function BookingPage() {
   const [msg, setMsg] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const cancelKey = useRef(newKey());
-  const payKey = useRef(newKey());
   const cashKey = useRef(newKey());
 
   const q = useQuery({
@@ -59,20 +58,6 @@ export default function BookingPage() {
   const left = countdown(b.holdExpiresAt, now);
   const canCancel = ["HELD", "CONFIRMED", "READY"].includes(b.status);
   const paid = b.payments.some((p) => p.status === "SUCCEEDED");
-
-  const pay = async () => {
-    setBusy(true);
-    try {
-      const s = await postIdem<PaymentSession>(`/bookings/${b.id}/payment`, payKey.current);
-      const u = new URL(s.checkoutUrl);
-      router.push(`${u.pathname}${u.search}`);
-    } catch (e) {
-      setMsg({ tone: "error", text: e instanceof Error ? e.message : t("search.error") });
-      payKey.current = newKey();
-      setBusy(false);
-      q.refetch();
-    }
-  };
 
   const payOnPickup = async () => {
     setBusy(true);
@@ -154,8 +139,7 @@ export default function BookingPage() {
 
               {b.status === "HELD" && left && left.ms > 0 && (
                 <div className="flex flex-wrap gap-2">
-                  <Button size="large" onClick={pay} disabled={busy}>{t("bk.payNow")}</Button>
-                  {b.outbound === "PICKUP" && <Button size="large" variant="ghost" onClick={payOnPickup} disabled={busy}>{t("bk.payOnPickup")}</Button>}
+                  <Button size="large" onClick={payOnPickup} disabled={busy}>{t("bk.payOnPickup")}</Button>
                 </div>
               )}
               {b.custody.handoverCode && <PickupCode code={b.custody.handoverCode} />}

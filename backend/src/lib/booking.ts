@@ -485,7 +485,7 @@ async function confirm(tx: Tx, b: Booking, method: "ONLINE" | "ON_PICKUP", now: 
   await createTasks(tx, b);
   const invoice = await issueInvoice(tx, b.id, now);
   const money = method === "ON_PICKUP"
-    ? `Please bring ${rupees(b.totalDue)} in cash when you collect the items. This includes your refundable deposit of ${rupees(b.deposit)}.`
+    ? `Please have ${rupees(b.totalDue)} in cash ready when you ${b.outbound === "DELIVERY" ? "receive" : "collect"} the items. This includes your refundable deposit of ${rupees(b.deposit)}.`
     : `We received ${rupees(b.totalDue)}. This includes your refundable deposit of ${rupees(b.deposit)}.`;
   await notifyRenter(tx, b.renterId, `booking-confirmed:${b.id}`, `Booking ${b.reference} is confirmed`,
     `Your rental ${b.reference} is confirmed.\n\nStarts: ${pkDateTime(b.startAt)}\nReturn by: ${pkDateTime(b.endAt)}\n\n${money}\n\nYour invoice ${invoice.number} is attached. Pickup details are on your booking page: ${env.USERAPP_ORIGIN}/bookings/${b.id}`,
@@ -505,10 +505,10 @@ export async function confirmPayOnPickup(bookingId: string, renterId: string, no
     if (!b || b.renterId !== renterId) throw new AppError("NOT_FOUND", "Not found");
     if (b.status === "HELD" && b.holdExpiresAt <= now) return expireBooking(tx, b, now);
     if (b.status !== "HELD") throw new AppError("CONFLICT", "This booking can't be paid now", undefined, { status: b.status });
-    if (b.outbound !== "PICKUP") throw new AppError("CONFLICT", "Pay on pickup is only for items you collect yourself. Please pay online for delivery.");
+    // Cash only (no online payments yet): the cash changes hands at pickup or on delivery, recorded at handover.
     const waiting = await tx.booking.count({ where: { renterId, paymentMethod: "ON_PICKUP", status: { in: ["CONFIRMED", "READY"] } } });
     if (waiting >= BOOKING_RULES.maxUnpaidPickups) {
-      throw new AppError("CONFLICT", `You already have ${waiting} bookings to pay at pickup. Please pay online for this one.`);
+      throw new AppError("CONFLICT", `You already have ${waiting} bookings waiting to be paid in cash. Please collect or cancel one of them first.`);
     }
     // An online payment that was started but not finished is dropped. If it still succeeds later, it is refunded in full.
     await tx.payment.updateMany({ where: { bookingId: b.id, status: { in: ["PENDING", "FAILED"] } }, data: { status: "VOIDED" } });

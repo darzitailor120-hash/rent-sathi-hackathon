@@ -51,21 +51,15 @@ test("sign up, reserve, pay and see the confirmed booking (U20 at 360 px)", asyn
   await page.getByRole("button", { name: "Create account" }).click();
 
   await expect(page.getByRole("heading", { name: "Checkout" })).toBeVisible();
-  await expect(page.getByText("Total to pay now").first()).toBeVisible();
+  await expect(page.getByText("Cash due at handover").first()).toBeVisible();
+  await expect(page.getByRole("radio", { name: /Pay online/ })).toHaveCount(0);
   await expectAccessible(page, "checkout with price");
   await expectNoHorizontalScroll(page);
 
   await page.getByRole("checkbox", { name: /I accept the rental policy/ }).check();
-  await page.getByRole("button", { name: "Hold and continue to payment" }).click();
+  await page.getByRole("button", { name: "Confirm booking" }).click();
 
-  await expect(page.getByText("Payment simulator")).toBeVisible();
-  await expectAccessible(page, "payment simulator");
-  await page.getByRole("button", { name: "Simulate a failed payment" }).click();
-  await expect(page.getByText("The payment failed. You can try again while the hold lasts.")).toBeVisible();
-  await page.getByRole("button", { name: "Pay successfully" }).click();
-  await expect(page.getByText("Payment received. Your booking is confirmed.")).toBeVisible();
-  await page.getByRole("link", { name: "View booking" }).first().click();
-
+  await expect(page.getByRole("heading", { name: "Your booking is confirmed" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Epson/);
   await expect(page.getByText(/^RS-/)).toBeVisible();
   await expect(page.getByText("Confirmed", { exact: true })).toBeVisible();
@@ -93,7 +87,7 @@ test("pay on pickup confirms at once, gives an invoice, and shows the owner the 
   const w = window(12);
   await workspaceLogin(page, "renter2@demo.rentsathi.pk");
   await page.goto(`${USERAPP}/checkout?listing=${SLUG}&start=${encodeURIComponent(w.start)}&end=${encodeURIComponent(w.end)}`);
-  await page.getByRole("radio", { name: /Pay on pickup/ }).check();
+  await page.getByRole("radio", { name: /Pay in cash/ }).check();
   await page.getByRole("checkbox", { name: /I accept the rental policy/ }).check();
   await expectAccessible(page, "checkout with pay on pickup");
   await expectNoHorizontalScroll(page);

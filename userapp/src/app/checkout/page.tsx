@@ -1,12 +1,12 @@
 "use client";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { CreditCard, HandCoins, LockKeyhole, LogIn, PackageCheck, Truck, Undo2, type LucideIcon } from "lucide-react";
+import { HandCoins, LockKeyhole, LogIn, PackageCheck, Truck, Undo2, type LucideIcon } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { CITIES, type ListingDetail, type PackageView, type QuoteView } from "@rentsathi/shared";
 import { api, ApiRequestError } from "@/lib/api";
 import { useMe } from "@/lib/auth";
-import { checkoutHref, newKey, postIdem, type Fulfillment, type PaymentMethod, type PaymentSession, type Slot } from "@/lib/booking";
+import { checkoutHref, newKey, postIdem, type Fulfillment, type PaymentSession, type Slot } from "@/lib/booking";
 import { fmt, money, pkDateTime, titleOf } from "@/lib/format";
 import { useI18n } from "@/components/i18n-provider";
 import { SignInPrompt } from "@/components/page-head";
@@ -57,7 +57,6 @@ function Checkout() {
   const [addr, setAddr] = useState<Addr>({ line: "", area: "", city: "", contactName: "", contactPhone: "", notes: "", gps: false });
   const [outSlot, setOutSlot] = useState<string>("");
   const [retSlot, setRetSlot] = useState<string>("");
-  const [method, setMethod] = useState<PaymentMethod>("ONLINE");
   const [quote, setQuote] = useState<QuoteView | null>(null);
   const [accepted, setAccepted] = useState(false);
   const [err, setErr] = useState<ErrBody | null>(null);
@@ -108,8 +107,8 @@ function Checkout() {
   const allSlots = (k: "outboundSlots" | "returnSlots") => ful.flatMap((x) => x.data?.[k] ?? []);
   const outSlots = allSlots("outboundSlots").filter((s) => +new Date(s.startsAt) <= +start && +start - +new Date(s.startsAt) <= SLOT_REACH).slice(-4);
   const retSlots = allSlots("returnSlots").filter((s) => +new Date(s.startsAt) >= +end && +new Date(s.startsAt) - +end <= SLOT_REACH).slice(0, 4);
-  // Cash changes hands at the counter, so it only works when the renter collects the items.
-  const onPickup = method === "ON_PICKUP" && outbound === "PICKUP";
+  // Online payment is switched off: every booking is paid in cash when the items change hands (pickup or delivery).
+  const onPickup = true;
   const needsVan = outbound === "DELIVERY" || ret === "COLLECTION";
 
   // The price follows every choice. It waits only for the van details, which the server needs to price a delivery.
@@ -321,9 +320,7 @@ function Checkout() {
           <fieldset>
             <legend className="rs-step-title mb-4">{t("co.pay.title")}</legend>
             <div className="grid gap-2.5 sm:grid-cols-2">
-              <Choice name="pay" icon={CreditCard} checked={!onPickup} onChange={() => { setMethod("ONLINE"); setErr(null); }} label={t("pm.ONLINE")} hint={t("co.pay.onlineHint")} />
-              <Choice name="pay" icon={HandCoins} checked={onPickup} onChange={() => { setMethod("ON_PICKUP"); setErr(null); }} label={t("pm.ON_PICKUP")}
-                hint={t(outbound === "PICKUP" ? "co.pay.pickupHint" : "co.pay.pickupOnly")} disabled={outbound !== "PICKUP"} />
+              <Choice name="pay" icon={HandCoins} checked onChange={() => setErr(null)} label={t("pm.ON_PICKUP")} hint={t("co.pay.pickupHint")} />
             </div>
           </fieldset>
           </div>

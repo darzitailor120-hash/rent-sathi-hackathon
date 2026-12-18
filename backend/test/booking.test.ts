@@ -113,6 +113,20 @@ describe("quotes", () => {
     expect(near.body.total).toBe(300000 + 100000);
   });
 
+  it("a delivery booking can be paid in cash on delivery", async () => {
+    const { l } = await setup({ delivery: true, deliveryFee: 50000 });
+    const r = await register("renter");
+    const w = day();
+    const f = await r.c.get(`/fulfillment?listingId=${l.id}&date=${w.date}`);
+    const addr = { line: "House 4, Street 9", area: "Model Town", city: "Bahawalpur", latitude: 29.40, longitude: 71.69, contactName: "Ali", contactPhone: "03001234567" };
+    const q = await quote(r.c, { items: [{ listingId: l.id, quantity: 1 }], start: w.start, end: w.end, outbound: "DELIVERY", address: addr, outboundSlotId: f.body.outboundSlots[0].id });
+    expect(q.status, JSON.stringify(q.body)).toBe(201);
+    const b = await idem(r.c, "/bookings", { quoteId: q.body.id, policyVersion: q.body.policy.version, acceptPolicy: true });
+    const paid = await idem(r.c, `/bookings/${b.body.bookingId}/pay-on-pickup`);
+    expect(paid.status, JSON.stringify(paid.body)).toBe(200);
+    expect(paid.body).toMatchObject({ status: "CONFIRMED", paymentMethod: "ON_PICKUP", cash: { dueAtPickup: q.body.totalDue } });
+  });
+
   it("U19: a suspended supplier takes no new bookings", async () => {
     const { owner, l } = await setup();
     const r = await register("renter");

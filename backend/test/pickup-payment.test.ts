@@ -174,7 +174,7 @@ describe("invoice", () => {
     for (let i = 0; i < 20 && (await runOutbox(50)); i++);
 
     const mail = (await listMail(400)).find((m) => m.to === s.renter.email && m.subject.includes("is confirmed"));
-    expect(mail.text).toContain("in cash when you collect");
+    expect(mail.text).toContain("in cash ready when you collect");
     expect(mail.attachments).toHaveLength(1);
     expect(mail.attachments[0].filename).toBe(`${view.body.invoiceNumber}.pdf`);
     const file = join(env.MAIL_DIR, mail.attachments[0].file);
