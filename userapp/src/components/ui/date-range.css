@@ -1,0 +1,18 @@
+.foundation-calendar {
+  --rdp-accent-color: var(--rs-primary);
+  --rdp-accent-background-color: var(--rs-accent);
+  --rdp-day-height: 44px;
+  --rdp-day_button-height: 44px;
+  --rdp-day_button-width: min(100%, 44px);
+  --rdp-range_start-date-background-color: var(--rs-primary);
+  --rdp-range_end-date-background-color: var(--rs-primary);
+  --rdp-range_start-color: var(--rs-on-primary);
+  --rdp-range_end-color: var(--rs-on-primary);
+  --rdp-nav_button-height: 44px;
+  --rdp-nav_button-width: 44px;
+}
+.foundation-calendar .rdp-month { width: min(100%, 22rem); }
+.foundation-calendar .rdp-month_grid { width: 100%; table-layout: fixed; }
+.foundation-calendar .rdp-day { width: auto; }
+.foundation-calendar .rdp-day_button:hover { background-color: var(--rs-accent); color: var(--rs-ink); }
+.foundation-calendar .rdp-month_caption { padding-inline-end: 90px; }

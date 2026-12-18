@@ -1,0 +1,110 @@
+@import "tailwindcss";
+@import "../../../shared/styles/theme.css";
+@import "./workspace.css";
+
+@keyframes overlay-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes overlay-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes sheet-in { from { transform: translate(var(--sheet-x, 0), var(--sheet-y, 100%)); } to { transform: translate(0, 0); } }
+@keyframes sheet-out { from { transform: translate(0, 0); } to { transform: translate(var(--sheet-x, 0), var(--sheet-y, 100%)); } }
+@keyframes heart-tap { 45% { transform: scale(1.18); } }
+.market-sheet[data-state="open"] { animation: sheet-in 240ms cubic-bezier(.2, .8, .2, 1); }
+.market-sheet[data-state="closed"] { animation: sheet-out 160ms ease-in; }
+@media (min-width: 640px) {
+  .market-sheet { --sheet-x: 100%; --sheet-y: 0; }
+  [dir="rtl"] .market-sheet { --sheet-x: -100%; }
+}
+
+@layer components {
+  /* Horizontal strips that scroll on phones (categories, filters). */
+  .rs-strip { display: flex; gap: .5rem; overflow-x: auto; scrollbar-width: none; padding-block: .25rem; }
+  .rs-strip > * { flex-shrink: 0; }
+  .rs-chip { display: inline-flex; align-items: center; gap: .4rem; min-height: 2.75rem; padding-inline: 1rem; border: 1px solid var(--rs-line); border-radius: 999px; background: var(--rs-surface); font-size: .875rem; font-weight: 600; white-space: nowrap; transition: border-color .15s; }
+  .rs-chip:hover { border-color: var(--rs-ink); }
+  .rs-chip[aria-pressed="true"] { background: var(--rs-secondary); border-color: var(--rs-secondary); color: var(--rs-on-secondary); }
+
+  /* Choice cards: a radio or checkbox whose whole card is the target. */
+  .rs-choice { display: flex; align-items: center; gap: .8rem; min-height: 3.5rem; padding: .85rem 1rem; border: 1px solid var(--rs-line); border-radius: .875rem; background: var(--rs-surface); transition: border-color .15s, background-color .15s; }
+  .rs-choice:hover:not(:has(input:disabled)) { border-color: color-mix(in srgb, var(--rs-primary) 55%, var(--rs-line)); cursor: pointer; }
+  .rs-choice:has(input:checked) { border-color: var(--rs-primary); background: var(--rs-accent); box-shadow: inset 0 0 0 1px var(--rs-primary); }
+  .rs-choice:has(input:disabled) { border-style: dashed; background: var(--rs-canvas); color: var(--rs-muted); }
+  .rs-choice:has(input:focus-visible) { outline: 3px solid var(--rs-primary); outline-offset: 2px; }
+  .rs-choice input { flex-shrink: 0; width: 1.2rem; height: 1.2rem; outline: none; }
+
+  /* Booking history: a line with a dot per event. */
+  .rs-timeline li { position: relative; display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: .75rem; padding: 0 0 1rem 1.4rem; }
+  [dir="rtl"] .rs-timeline li { padding: 0 1.4rem 1rem 0; }
+  .rs-timeline li::before { content: ""; position: absolute; inset-inline-start: 0; top: .4rem; width: .6rem; height: .6rem; border-radius: 50%; background: var(--rs-primary); box-shadow: 0 0 0 3px var(--rs-accent); }
+  .rs-timeline li:not(:last-child)::after { content: ""; position: absolute; inset-inline-start: .26rem; top: 1.2rem; bottom: -.2rem; width: 1px; background: var(--rs-line); }
+  .rs-timeline li:last-child { padding-bottom: 0; }
+
+  /* Product cards: two across on phones, so there is something to compare. */
+  .rs-cardgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem .9rem; }
+  /* A row that scrolls sideways and snaps to a card. */
+  .rs-row { display: grid; grid-auto-flow: column; grid-auto-columns: 44%; gap: .9rem; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x mandatory; scroll-padding-inline: 1rem; margin-inline: -1rem; padding: .25rem 1rem; }
+  .rs-row > * { scroll-snap-align: start; min-width: 0; }
+  .rs-cats { display: flex; gap: .25rem; overflow-x: auto; scrollbar-width: none; margin-inline: -1rem; padding-inline: 1rem; border-bottom: 1px solid var(--rs-line); }
+  .rs-cat { display: flex; flex: 1 0 5.75rem; flex-direction: column; align-items: center; gap: .5rem; padding: .75rem .35rem .8rem; border-bottom: 3px solid transparent; font-size: .8rem; line-height: 1.25; font-weight: 600; text-align: center; color: var(--rs-muted); outline-offset: -3px; }
+  .rs-cat:hover { color: var(--rs-ink); border-color: var(--rs-line); }
+  .rs-cat[aria-pressed="true"] { color: var(--rs-ink); border-color: var(--rs-primary); }
+  .rs-cat[aria-pressed="true"] > svg { color: var(--rs-primary); }
+  .rs-searchbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem; padding: .5rem; border: 1px solid var(--rs-line); border-radius: 1.5rem; background: var(--rs-surface); color: var(--rs-ink); box-shadow: var(--rs-shadow-lift); }
+  .rs-searchbar > :is(:first-child, [type="submit"]) { grid-column: 1 / -1; }
+  .rs-compare { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min(17rem, 84%), 1fr); gap: 1rem; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: thin; }
+  .rs-compare > * { scroll-snap-align: start; }
+  .rs-collage { display: grid; gap: .5rem; height: clamp(14rem, 38vw, 26rem); overflow: hidden; border-radius: 1.5rem; }
+  .rs-collage > span { position: relative; overflow: hidden; background: var(--rs-accent); }
+  .rs-collage[data-count="2"], .rs-collage[data-count="3"] { grid-template-columns: 1.6fr 1fr; }
+  .rs-collage[data-count="3"] > :first-child { grid-row: span 2; }
+
+  /* The renter's bookings. */
+  .rs-trip-card { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .5rem 1rem; align-items: center; padding: .9rem; border: 1px solid var(--rs-line); border-radius: 1.25rem; background: var(--rs-surface); transition: box-shadow .2s; }
+  .rs-trip-card:hover { box-shadow: var(--rs-shadow-lift); }
+  .rs-trip-card > p { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: .75rem; }
+  .rs-next { display: grid; gap: 1rem; padding: clamp(1.25rem, 3vw, 2rem); border-radius: 1.5rem; background: var(--rs-accent); }
+  .rs-action { display: flex; align-items: center; gap: .9rem; width: 100%; min-height: 3.5rem; padding-inline: .25rem; border-bottom: 1px solid var(--rs-line); font-weight: 600; text-align: start; }
+  .rs-action:hover { color: var(--rs-primary); }
+  .rs-action > svg:first-child { color: var(--rs-muted); }
+  .rs-action > svg:last-child { margin-inline-start: auto; color: var(--rs-muted); }
+
+  .rs-stepper { display: inline-flex; align-items: center; border: 1px solid var(--rs-line); border-radius: 999px; background: var(--rs-surface); }
+  .rs-stepper button { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 50%; color: var(--rs-primary); }
+  .rs-stepper button:hover:not(:disabled) { background: var(--rs-accent); }
+  .rs-stepper button:disabled { color: var(--rs-muted); opacity: .5; }
+  .rs-stepper input { width: 2.75rem; height: 2.75rem; background: transparent; font-weight: 700; text-align: center; appearance: textfield; }
+  .rs-stepper input::-webkit-inner-spin-button { display: none; }
+
+  .rs-checkout-steps { counter-reset: rs-step; }
+  .rs-step-title { display: flex; align-items: center; gap: .7rem; font-family: var(--font-heading); font-size: 1.1rem; font-weight: 700; letter-spacing: -.015em; }
+  .rs-step-title::before { counter-increment: rs-step; content: counter(rs-step); display: grid; place-items: center; flex-shrink: 0; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--rs-secondary); color: var(--rs-on-secondary); font-size: .8rem; }
+
+  .rs-facts > div { display: flex; justify-content: space-between; gap: 1rem; padding-block: .7rem; border-bottom: 1px solid var(--rs-line); font-size: .875rem; }
+  .rs-facts > div:last-child { border-bottom: 0; }
+  .rs-facts dt { color: var(--rs-muted); }
+  .rs-facts dd { text-align: end; font-weight: 600; overflow-wrap: anywhere; }
+}
+@media (min-width: 640px) {
+  .rs-cardgrid { gap: 2.25rem 1.25rem; }
+  .rs-row { grid-auto-columns: 30%; gap: 1.25rem; margin-inline: 0; padding-inline: 0; scroll-padding-inline: 0; }
+  .rs-cats { margin-inline: 0; padding-inline: 0; }
+  .rs-trip-card { grid-template-columns: auto minmax(0, 1fr) auto; gap: 1.5rem; padding: 1rem; }
+  .rs-trip-card > p { grid-column: auto; flex-direction: column; align-items: end; }
+}
+@media (min-width: 768px) {
+  .rs-cardgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rs-searchbar { grid-template-columns: 1.6fr 1fr 1fr auto; align-items: center; padding-inline-start: 1rem; border-radius: 999px; }
+  .rs-searchbar > :is(:first-child, [type="submit"]) { grid-column: auto; }
+}
+@media (min-width: 1100px) {
+  .rs-cardgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .rs-row { grid-auto-columns: calc((100% - 5rem) / 5); }
+}
+@media (prefers-reduced-motion: no-preference) { .rs-row { scroll-behavior: smooth; } }
+
+/* The search bar's text field: the whole segment shows focus as one rounded ring, like its neighbours,
+   instead of a square outline drawn around the bare input. Unlayered so it wins over the global input focus rule. */
+.rs-searchbar label:has(> span > input) { cursor: text; transition: background-color .15s, box-shadow .15s; }
+.rs-searchbar label:has(> span > input):hover { background: var(--rs-canvas); }
+.rs-searchbar label:has(> span > input):focus-within { background: var(--rs-canvas); box-shadow: inset 0 0 0 2px var(--rs-primary); }
+.rs-searchbar input:focus, .rs-searchbar input:focus-visible { outline: none; }
+.rs-searchbar input::placeholder { color: var(--rs-muted); opacity: 1; }
+.rs-searchbar input::-webkit-search-cancel-button { display: none; }

@@ -1,0 +1,35 @@
+{
+  "name": "rentsathi",
+  "private": true,
+  "packageManager": "pnpm@11.13.1",
+  "scripts": {
+    "db:start": "pnpm --filter @rentsathi/backend db:start",
+    "dev": "pnpm -r --parallel --filter ./backend --filter ./userapp dev",
+    "dev:backend": "pnpm --filter @rentsathi/backend dev",
+    "dev:userapp": "pnpm --filter @rentsathi/userapp dev",
+    "worker": "pnpm --filter @rentsathi/backend worker",
+    "db:migrate": "pnpm --filter @rentsathi/backend db:migrate",
+    "db:seed": "pnpm --filter @rentsathi/backend db:seed",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "test:integration": "pnpm --filter @rentsathi/backend test:integration",
+    "test:e2e": "playwright test",
+    "build": "pnpm -r build",
+    "db:deploy": "pnpm --filter @rentsathi/backend db:deploy",
+    "db:backup": "pnpm --filter @rentsathi/backend db:backup",
+    "db:restore": "pnpm --filter @rentsathi/backend db:restore",
+    "db:restore-check": "pnpm --filter @rentsathi/backend db:restore-check",
+    "openapi": "pnpm --filter @rentsathi/backend openapi",
+    "openapi:check": "pnpm --filter @rentsathi/backend openapi --check",
+    "start:api": "pnpm --filter @rentsathi/backend start",
+    "start:worker": "pnpm --filter @rentsathi/backend start:worker",
+    "start:userapp": "pnpm --filter @rentsathi/userapp start",
+    "install-check": "backend/node_modules/.bin/dotenv -e .env -- scripts/install-check.sh",
+    "test:ui": "playwright test --config playwright.ui.config.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.0"
+  }
+}
