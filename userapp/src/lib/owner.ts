@@ -1,6 +1,6 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
-import { api, API_URL, ApiRequestError } from "./api";
+import { api, API_URL, send } from "./api";
 
 export type Branch = { id: string; name: string; city: string; area: string; addressLine: string; latitude: number; longitude: number; serviceRadiusM: number };
 export type Org = {
@@ -29,16 +29,13 @@ export function useCategories() {
 }
 
 /** Sends a file as the raw request body (the API checks the real bytes, not the name or type). */
-export async function uploadFile<T>(path: string, file: File): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
+export function uploadFile<T>(path: string, file: File): Promise<T> {
+  return send<T>("POST", path, true, () => fetch(`${API_URL}${path}`, {
     method: "POST",
     credentials: "include",
     headers: { "content-type": file.type || "application/octet-stream" },
     body: file,
-  });
-  const body = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiRequestError(res.status, body);
-  return body as T;
+  }));
 }
 
 export const mediaUrl = (p: string) => `${API_URL}${p}`;

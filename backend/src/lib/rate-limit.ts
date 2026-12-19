@@ -10,7 +10,16 @@ export async function hit(key: string, limit: number, windowSec: number) {
     INSERT INTO rate_limit_buckets (key, window_start, count) VALUES (${key}, ${windowStart}, 1)
     ON CONFLICT (key, window_start) DO UPDATE SET count = rate_limit_buckets.count + 1
     RETURNING count`;
-  if ((rows[0]?.count ?? 0) > limit) throw new AppError("RATE_LIMITED", "Too many attempts. Please wait and try again.");
+  if ((rows[0]?.count ?? 0) > limit) throw tooMany(windowSec);
+}
+
+/** The refusal says when the current window ends, so people know how long to wait. */
+function tooMany(windowSec: number) {
+  const now = Date.now();
+  const left = Math.max(1, Math.ceil((windowOf(windowSec).getTime() + windowSec * 1000 - now) / 1000));
+  const wait = left < 60 ? `${left} second${left === 1 ? "" : "s"}`
+    : `${Math.ceil(left / 60)} minute${Math.ceil(left / 60) === 1 ? "" : "s"}`;
+  return new AppError("RATE_LIMITED", `Too many attempts. Please try again in ${wait}.`);
 }
 
 const windowOf = (windowSec: number) => { const now = Date.now(); return new Date(now - (now % (windowSec * 1000))); };
@@ -25,7 +34,7 @@ export const failureLimit = (action: string, limit: number, windowSec: number) =
   return {
     async check(ip: string | undefined, email: string) {
       const rows = await prisma.rateLimitBucket.findMany({ where: { key: { in: keys(ip, email) }, windowStart: windowOf(windowSec) }, select: { count: true } });
-      if (rows.some((r) => r.count >= limit)) throw new AppError("RATE_LIMITED", "Too many attempts. Please wait and try again.");
+      if (rows.some((r) => r.count >= limit)) throw tooMany(windowSec);
     },
     async fail(ip: string | undefined, email: string) {
       for (const key of keys(ip, email)) {

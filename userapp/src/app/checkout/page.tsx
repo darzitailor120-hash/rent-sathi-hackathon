@@ -1,20 +1,20 @@
 "use client";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { HandCoins, LockKeyhole, LogIn, PackageCheck, Truck, Undo2, type LucideIcon } from "lucide-react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, Clock3, FileText, HandCoins, LockKeyhole, LogIn, MapPin, ShieldCheck, PackageCheck, Truck, Undo2, type LucideIcon } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { CITIES, type ListingDetail, type PackageView, type QuoteView } from "@rentsathi/shared";
+import { CITIES, isOpenAt, WEEKDAYS, type ListingDetail, type PackageView, type QuoteView } from "@rentsathi/shared";
 import { api, ApiRequestError } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { checkoutHref, newKey, postIdem, type Fulfillment, type PaymentSession, type Slot } from "@/lib/booking";
 import { fmt, money, pkDateTime, titleOf } from "@/lib/format";
 import { useI18n } from "@/components/i18n-provider";
 import { SignInPrompt } from "@/components/page-head";
-import { Alert, Button, Card, Field, inputStyles, PageLoading } from "@/components/ui";
+import { Alert, Button, Card, Field, inputStyles, RequiredMark, PageLoading } from "@/components/ui";
 import { methodKey, Row } from "@/components/availability";
 import { Stepper } from "@/components/stepper";
 import { Thumb } from "@/components/workspace/thumb";
-import { defaultWin, WindowPicker, winRange, type Win } from "@/components/window-picker";
+import { canStart, defaultWin, HOURS, WindowPicker, winRange, type Win } from "@/components/window-picker";
 
 const HOUR = 3_600_000;
 const SLOT_REACH = 18 * HOUR;
@@ -104,6 +104,24 @@ function Checkout() {
     })),
   });
   const f = ful[0]?.data;
+
+  // Branch hours: the renter only needs the branch open when they collect or return the items themselves.
+  const openAt = useCallback((at: Date) => !f?.openingHours || isOpenAt(f.openingHours, f.closed ?? [], at), [f]);
+  const hoursOk = useCallback((w: Win) => {
+    const r = winRange(w);
+    return canStart(w.date, w.hour) && (outbound !== "PICKUP" || openAt(r.start)) && (ret !== "SELF_RETURN" || openAt(r.end));
+  }, [openAt, outbound, ret]);
+  /** Moves a chosen time onto the first open start time that day, when the branch is closed at it. */
+  const fitHours = useCallback((w: Win) => {
+    if (hoursOk(w)) return w;
+    const h = HOURS.find((hour) => hoursOk({ ...w, hour }));
+    return h === undefined ? w : { ...w, hour: h };
+  }, [hoursOk]);
+  const dayHours = (() => {
+    if (!f?.openingHours || !Object.keys(f.openingHours).length || outbound !== "PICKUP") return null;
+    if (f.closed?.includes(win.date)) return null;
+    return f.openingHours[WEEKDAYS[new Date(`${win.date}T00:00:00Z`).getUTCDay()]!] ?? null;
+  })();
   const allSlots = (k: "outboundSlots" | "returnSlots") => ful.flatMap((x) => x.data?.[k] ?? []);
   const outSlots = allSlots("outboundSlots").filter((s) => +new Date(s.startsAt) <= +start && +start - +new Date(s.startsAt) <= SLOT_REACH).slice(-4);
   const retSlots = allSlots("returnSlots").filter((s) => +new Date(s.startsAt) >= +end && +new Date(s.startsAt) - +end <= SLOT_REACH).slice(0, 4);
@@ -118,8 +136,15 @@ function Checkout() {
     ["line", addr.line], ["area", addr.area], ["city", addr.city], ["contactName", addr.contactName], ["contactPhone", addr.contactPhone],
     ...(outbound === "DELIVERY" ? [["outSlot", outSlot]] : []), ...(ret === "COLLECTION" ? [["retSlot", retSlot]] : []),
   ] as const).filter(([, v]) => !v.trim()).map(([k]) => k as string);
-  const choices = target && me.data && vanReady ? JSON.stringify([target, qty, extras, start, end, outbound, ret, needsVan && addr, outSlot, retSlot]) : null;
+  const timeReady = hoursOk(win);
+  const choices = target && me.data && vanReady && timeReady ? JSON.stringify([target, qty, extras, start, end, outbound, ret, needsVan && addr, outSlot, retSlot]) : null;
   const price = useRef<() => Promise<void>>(undefined);
+  // A time from the link (or a switch to pickup) that the branch is closed for moves to the first open time.
+  useEffect(() => {
+    const fitted = fitHours(win);
+    if (fitted !== win) { setWin(fitted); setOutSlot(""); setRetSlot(""); }
+  }, [fitHours, win]);
+
   useEffect(() => {
     if (!choices) return;
     const id = setTimeout(() => void price.current?.(), 500);
@@ -239,53 +264,61 @@ function Checkout() {
   const dueLabel = t(onPickup ? "co.dueAtPickup" : "co.totalDue");
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 pb-32 md:pb-0">
-      <h1 className="rs-title">{t("co.title")}</h1>
-      <div className="grid min-w-0 items-start gap-6 md:grid-cols-[minmax(0,1fr)_19rem] lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-10">
+    <div className="mx-auto max-w-6xl space-y-5 pb-32 md:pb-0">
+      <h1 className="font-heading text-3xl font-extrabold tracking-tight sm:text-4xl">{t("co.title")}</h1>
+      <div className="grid min-w-0 items-start gap-5 md:grid-cols-[minmax(0,1fr)_20rem] lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-6">
       <section className="rs-checkout-steps min-w-0">
-        <fieldset disabled={holding} className="min-w-0 divide-y divide-line [&>*]:py-8 [&>*:first-child]:pt-2">
+        <fieldset disabled={holding} className="min-w-0 space-y-4 [&>*]:rounded-3xl [&>*]:border [&>*]:border-line [&>*]:bg-surface [&>*]:p-5 [&>*]:shadow-card sm:[&>*]:p-6">
         <div className="space-y-4 [&_legend]:mb-4">
-          <WindowPicker step byDay={!!listing.data && !listing.data.hourlyRate} value={win} onChange={(w) => { setWin(w); setOutSlot(""); setRetSlot(""); changed(); }} />
-          <p className="text-sm text-muted">{t("when.returns")}: <strong className="font-semibold text-ink">{pkDateTime(end, locale)}</strong></p>
-          {fe("start") && <p className="text-sm text-danger">{fe("start")}</p>}
-          {fe("end") && <p className="text-sm text-danger">{fe("end")}</p>}
+          <WindowPicker step byDay={!!listing.data && !listing.data.hourlyRate} value={win}
+            onChange={(w) => { setWin(fitHours(w)); setOutSlot(""); setRetSlot(""); changed(); }}
+            allowHour={(hour) => hoursOk({ ...win, hour })}
+            hoursNote={outbound === "PICKUP" && f?.openingHours && Object.keys(f.openingHours).length ? (
+              <p className="flex items-center gap-2 text-sm text-muted">
+                <Clock3 size={15} className="shrink-0 text-primary" aria-hidden />
+                {dayHours ? fmt(t("when.branchOpen"), { from: clock(dayHours.open, locale), to: clock(dayHours.close, locale) }) : t("when.branchClosedDay")}
+              </p>
+            ) : null} />
+          <p className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl bg-canvas px-4 py-3 text-sm text-muted">{t("when.returns")} <strong className="font-semibold text-ink">{pkDateTime(end, locale)}</strong></p>
+          {fe("start") && <Alert tone="error">{fe("start")}</Alert>}
+          {fe("end") && <Alert tone="error">{fe("end")}</Alert>}
           {listing.data && (
-            <div className="flex items-center justify-between gap-4 rounded-2xl bg-surface p-4">
+            <div className="flex items-center justify-between gap-4 rounded-2xl border border-line bg-canvas px-4 py-3">
               <span className="font-semibold">{t("co.quantity")}</span>
               <Stepper label={t("co.quantity")} value={qty} onChange={(n) => { setQty(n); changed(); }} />
             </div>
           )}
         </div>
 
-        <div className="space-y-4">
+        <div className="space-y-5">
           <h2 className="rs-step-title">{t("co.how")}</h2>
           <fieldset>
-            <legend className="mb-2 text-sm font-semibold">{t("co.getting")}</legend>
+            <legend className="mb-2.5 text-xs font-semibold tracking-wide text-muted uppercase">{t("co.getting")}</legend>
             <div className="grid gap-2.5 sm:grid-cols-2">
               <Choice name="out" icon={PackageCheck} checked={outbound === "PICKUP"} onChange={() => { setOutbound("PICKUP"); changed(); }} label={t("co.pickup")} disabled={f && !f.selfPickup} />
               <Choice name="out" icon={Truck} checked={outbound === "DELIVERY"} onChange={() => { setOutbound("DELIVERY"); changed(); }} label={fmt(t("co.delivery"), { fee: money(f?.deliveryFee ?? 0) })} disabled={!f?.delivery} />
             </div>
           </fieldset>
           <fieldset>
-            <legend className="mb-2 text-sm font-semibold">{t("co.returning")}</legend>
+            <legend className="mb-2.5 text-xs font-semibold tracking-wide text-muted uppercase">{t("co.returning")}</legend>
             <div className="grid gap-2.5 sm:grid-cols-2">
               <Choice name="ret" icon={Undo2} checked={ret === "SELF_RETURN"} onChange={() => { setRet("SELF_RETURN"); changed(); }} label={t("co.selfReturn")} disabled={f && !f.selfPickup} />
               <Choice name="ret" icon={Truck} checked={ret === "COLLECTION"} onChange={() => { setRet("COLLECTION"); changed(); }} label={fmt(t("co.collection"), { fee: money(f?.deliveryFee ?? 0) })} disabled={!f?.delivery} />
             </div>
           </fieldset>
           {f && !f.delivery && <p className="text-sm text-muted">{t("co.noDelivery")}</p>}
-          {f?.delivery && <p className="text-sm text-muted">{fmt(t("co.radius"), { km: f.serviceRadiusKm, area: `${f.area}, ${f.city}` })}</p>}
+          {f?.delivery && <p className="flex items-center gap-2 text-sm text-muted"><MapPin size={15} className="shrink-0 text-primary" aria-hidden />{fmt(t("co.radius"), { km: f.serviceRadiusKm, area: `${f.area}, ${f.city}` })}</p>}
           {fe("outbound") && <p className="text-sm text-danger">{fe("outbound")}</p>}
         </div>
 
         {needsVan && (
           <div className="space-y-4">
             <h2 className="rs-step-title">{t(outbound === "DELIVERY" ? "co.address" : "co.collectAddress")}</h2>
-            <Field label={t("co.addrLine")} name="line" value={addr.line} error={fe("line")} onChange={(e) => { setAddr({ ...addr, line: e.target.value }); changed(); }} />
+            <Field required label={t("co.addrLine")} name="line" value={addr.line} error={fe("line")} onChange={(e) => { setAddr({ ...addr, line: e.target.value }); changed(); }} />
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label={t("co.addrArea")} name="area" value={addr.area} error={fe("area")} onChange={(e) => { setAddr({ ...addr, area: e.target.value }); changed(); }} />
+              <Field required label={t("co.addrArea")} name="area" value={addr.area} error={fe("area")} onChange={(e) => { setAddr({ ...addr, area: e.target.value }); changed(); }} />
               <label className="block space-y-1.5">
-                <span className="block text-sm font-semibold">{t("co.addrCity")}</span>
+                <span className="block text-sm font-semibold">{t("co.addrCity")}<RequiredMark /></span>
                 <select name="city" className={inputStyles} value={addr.city} aria-invalid={!!fe("city")}
                   onChange={(e) => {
                     const c = CITIES.find((x) => x.nameEn === e.target.value);
@@ -300,8 +333,8 @@ function Checkout() {
             </div>
             <GpsButton gps={addr.gps} onPlace={(lat, lng) => { setAddr({ ...addr, lat, lng, gps: true }); changed(); }} />
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label={t("co.contactName")} name="contactName" autoComplete="name" value={addr.contactName} error={fe("contactName")} onChange={(e) => { setAddr({ ...addr, contactName: e.target.value }); changed(); }} />
-              <Field label={t("co.contactPhone")} name="contactPhone" type="tel" inputMode="tel" autoComplete="tel" placeholder="03001234567" value={addr.contactPhone} error={fe("contactPhone")} onChange={(e) => { setAddr({ ...addr, contactPhone: e.target.value }); changed(); }} />
+              <Field required label={t("co.contactName")} name="contactName" autoComplete="name" value={addr.contactName} error={fe("contactName")} onChange={(e) => { setAddr({ ...addr, contactName: e.target.value }); changed(); }} />
+              <Field required label={t("co.contactPhone")} name="contactPhone" type="tel" inputMode="tel" autoComplete="tel" placeholder="03001234567" value={addr.contactPhone} error={fe("contactPhone")} onChange={(e) => { setAddr({ ...addr, contactPhone: e.target.value }); changed(); }} />
             </div>
             <Field label={t("co.notes")} name="notes" value={addr.notes} onChange={(e) => { setAddr({ ...addr, notes: e.target.value }); changed(); }} />
             {fe("address") && (
@@ -318,8 +351,8 @@ function Checkout() {
 
           <div>
           <fieldset>
-            <legend className="rs-step-title mb-4">{t("co.pay.title")}</legend>
-            <div className="grid gap-2.5 sm:grid-cols-2">
+            <legend className="rs-step-title mb-5">{t("co.pay.title")}</legend>
+            <div className="grid gap-2.5">
               <Choice name="pay" icon={HandCoins} checked onChange={() => setErr(null)} label={t("pm.ON_PICKUP")} hint={t("co.pay.pickupHint")} />
             </div>
           </fieldset>
@@ -327,17 +360,17 @@ function Checkout() {
         </fieldset>
       </section>
 
-      <aside className="md:sticky md:top-24">
-        <Card className="space-y-4 shadow-lift">
-          <div className="flex items-center gap-4 border-b border-line pb-4">
-            <Thumb photos={photos} className="size-20" />
+      <aside className="md:sticky md:top-28">
+        <Card className="space-y-4 rounded-[1.75rem] shadow-lift">
+          <div className="-mx-[clamp(1rem,2vw,1.5rem)] -mt-[clamp(1rem,2vw,1.5rem)] flex items-center gap-4 rounded-t-[1.75rem] border-b border-line bg-canvas/60 p-[clamp(1rem,2vw,1.5rem)]">
+            <Thumb photos={photos} className="size-18 rounded-2xl" />
             <div className="min-w-0">
               <p className="font-heading leading-snug font-bold">{title}</p>
               {pkg.data ? <ul className="mt-1 text-sm text-muted">{lines.map((l) => <li key={l}>{l}</li>)}</ul> : <p className="mt-1 text-sm text-muted">{listing.data!.ownerName} · {listing.data!.area}</p>}
             </div>
           </div>
-          <h2 className="font-bold">{t("co.summary")}</h2>
-          {!quote && (!err || !vanReady) && <p role="status" className={`text-sm text-muted ${vanReady ? "motion-safe:animate-pulse" : ""}`}>{t(vanReady ? "co.pricing" : "co.priceNeeds")}</p>}
+          <h2 className="font-heading text-lg font-bold">{t("co.summary")}</h2>
+          {timeReady && !quote && (!err || !vanReady) && <p role="status" className={`text-sm text-muted ${vanReady ? "motion-safe:animate-pulse" : ""}`}>{t(vanReady ? "co.pricing" : "co.priceNeeds")}</p>}
           {err && vanReady && !fe("address") && (
             <Alert tone={err.requote || err.unavailable ? "pending" : "error"}>
               <p>{err.requote ? t("co.requote") : err.message}</p>
@@ -353,7 +386,7 @@ function Checkout() {
           {quote && (
             <div className="space-y-3" aria-live="polite">
               {expired && <Alert tone="pending">{t("co.requote")}</Alert>}
-              <dl className="space-y-2 text-sm">
+              <dl className="space-y-2.5 rounded-2xl border border-line bg-canvas p-4 text-sm">
                 {quote.lines.map((l) => <Row key={l.listingId} label={`${l.quantity} × ${l.title} (${t(methodKey(l.method))})`} value={money(l.rent)} />)}
                 {quote.discount > 0 && <Row label={t("price.discount")} value={`− ${money(quote.discount)}`} />}
                 {quote.deliveryFee > 0 && <Row label={t("co.deliveryFee")} value={money(quote.deliveryFee)} />}
@@ -362,14 +395,37 @@ function Checkout() {
                 <Row label={t("price.deposit")} value={money(quote.deposit)} />
                 <Row strong label={dueLabel} value={money(quote.totalDue)} />
               </dl>
-              <p className="text-xs text-muted">{t("co.depositNote")} {fmt(t("co.quoteExpires"), { time: pkDateTime(quote.expiresAt, locale) })}</p>
-              <details className="rounded-xl border border-line p-3 text-sm">
-                <summary className="cursor-pointer font-semibold">{t("co.policy")}: {quote.policy.title}</summary>
-                <p className="mt-2 whitespace-pre-line text-muted">{quote.policy.body}</p>
+              <ul className="space-y-1.5 text-xs text-muted">
+                <li className="flex items-start gap-2"><ShieldCheck size={14} className="mt-px shrink-0 text-primary" aria-hidden />{t("co.depositNote")}</li>
+                <li className="flex items-start gap-2"><Clock3 size={14} className="mt-px shrink-0 text-primary" aria-hidden />{fmt(t("co.quoteExpires"), { time: pkDateTime(quote.expiresAt, locale) })}</li>
+              </ul>
+
+              {/* Rental policy: a tidy accordion with one line per rule */}
+              <details className="group overflow-hidden rounded-2xl border border-line bg-surface text-sm">
+                <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 transition-colors hover:bg-canvas [&::-webkit-details-marker]:hidden">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent text-primary"><FileText size={16} aria-hidden /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs text-muted">{t("co.policy")}</span>
+                    <span className="block truncate font-semibold">{quote.policy.title}</span>
+                  </span>
+                  <ChevronDown size={17} className="shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
+                </summary>
+                <ul className="space-y-2 border-t border-line bg-canvas/60 px-4 py-3.5">
+                  {quote.policy.body.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => (
+                    <li key={line} className="flex items-start gap-2.5 text-muted"><Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0 text-primary" aria-hidden /><span>{line}</span></li>
+                  ))}
+                </ul>
               </details>
-              <label className="rs-choice text-sm font-medium">
-                <input ref={policy} type="checkbox" disabled={holding || expired} checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
-                <span>{fmt(t("co.accept"), { v: quote.policy.version })}</span>
+
+              <label className={`flex cursor-pointer items-start gap-3 rounded-2xl border px-4 py-3.5 text-sm transition-colors has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-primary/25 ${accepted ? "border-primary bg-accent" : "border-line bg-surface hover:border-primary/50"} ${holding || expired ? "pointer-events-none opacity-60" : ""}`}>
+                <input ref={policy} type="checkbox" className="peer sr-only" disabled={holding || expired} checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
+                <span aria-hidden className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-md border-2 transition-colors ${accepted ? "border-primary bg-primary text-primary-fg" : "border-line bg-surface"}`}>
+                  {accepted && <Check size={13} strokeWidth={3.5} />}
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-semibold">{t("co.acceptShort")}</span>
+                  <span className="mt-0.5 block text-xs text-muted">{fmt(t("co.policyVersion"), { v: quote.policy.version })}</span>
+                </span>
               </label>
             </div>
           )}
@@ -378,13 +434,13 @@ function Checkout() {
               {dueLabel}<bdi>{money(quote.totalDue)}</bdi>
             </p>}
             {quote && !expired
-              ? <Button size="large" className="w-full" disabled={busy} onClick={() => {
+              ? <Button size="large" className="w-full" disabled={busy || !timeReady} onClick={() => {
                 // Not ticked yet: take them to the box instead of showing a dead button.
                 if (accepted) return void reserve();
                 policy.current?.scrollIntoView({ block: "center" });
                 policy.current?.focus();
               }}>{busy ? t("common.loading") : t(onPickup ? "co.confirm" : "co.reserve")}</Button>
-              : <Button size="large" className="w-full" disabled={busy} onClick={askPrice}>{busy ? t("common.loading") : t("co.getQuote")}</Button>}
+              : <Button size="large" className="w-full" disabled={busy || !timeReady} onClick={askPrice}>{busy ? t("common.loading") : t("co.getQuote")}</Button>}
           </div>
           <p className="flex items-start gap-2 text-xs text-muted"><LockKeyhole size={14} className="mt-0.5 shrink-0" aria-hidden />{t("co.invoiceNote")}</p>
         </Card>
@@ -447,4 +503,10 @@ function GpsButton({ gps, onPlace }: { gps: boolean; onPlace: (lat: number, lng:
       {gps ? <span className="text-success">✓ {t("co.locationSet")}</span> : <span className="text-muted">{state === "denied" ? t("co.gpsDenied") : t("co.locationNeeded")}</span>}
     </div>
   );
+}
+
+/** "18:00" → "6:00 pm", in the same style as the start-time list. */
+function clock(hhmm: string, locale: string) {
+  const [h, m] = hhmm.split(":").map(Number);
+  return new Intl.DateTimeFormat(locale === "ur" ? "ur-PK" : "en-PK", { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(new Date(Date.UTC(2000, 0, 1, h, m)));
 }

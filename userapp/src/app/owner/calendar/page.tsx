@@ -157,70 +157,78 @@ function Calendar() {
       {cal.data && units.length === 0 && <div className="rs-quiet"><CalendarDays size={26} strokeWidth={1.7} aria-hidden /><p>{t("cal.empty")}</p></div>}
 
       {units.length > 0 && (
-        <div className="rs-cal hidden overflow-x-auto md:block">
-          <div style={{ minWidth: view === "month" ? 1100 : 760 }}>
-            <div className="rs-cal-row rs-cal-head">
-              <div className="rs-cal-name text-sm font-semibold text-muted">{t("cal.items")}</div>
-              <div className="grid" style={columns}>
-                {Array.from({ length: cols }, (_, i) => (
-                  <button key={i} type="button" disabled={day} onClick={() => { setView("day"); setAnchor(dateOf(i)); }} data-now={isNow(i) || undefined} className="rs-cal-date">
-                    {day ? <span className="text-xs">{i % 3 === 0 ? format({ hour: "numeric" }, start).replace(/\d+/, String(i % 12 || 12)).replace(/[ap]m/i, i < 12 ? "am" : "pm") : ""}</span>
-                      : <><span className="text-xs">{format({ weekday: view === "week" ? "short" : "narrow" }, dateOf(i))}</span><strong>{format({ day: "numeric" }, dateOf(i))}</strong></>}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {items.map(({ listing, units: list }) => {
-              // Units with something planned always show; the rest open on click, so idle stock doesn't fill the page.
-              const open = !!toggled[listing.id];
-              return (
-                <div key={listing.id} className="rs-cal-item">
-                  <div className="rs-cal-row">
-                    <button type="button" aria-expanded={open} title={t("cal.allUnits")} onClick={() => setToggled({ ...toggled, [listing.id]: !open })} className="rs-cal-name flex items-center gap-3 text-start hover:bg-canvas">
-                      <Thumb photos={[listing.cover ? { path: listing.cover, slug: listing.slug } : null]} className="size-10 rounded-lg" />
-                      <span className="min-w-0 flex-1"><span className="line-clamp-2 text-sm leading-tight font-semibold">{listing.titleEn}</span></span>
-                      <ChevronDown size={16} className={`shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+        <div className="rs-cal hidden md:block">
+          <div className="overflow-x-auto">
+            <div style={{ minWidth: view === "month" ? 1100 : 760 }}>
+              <div className="rs-cal-row rs-cal-head">
+                <div className="rs-cal-name gap-2 text-sm font-semibold">{t("cal.items")}<span className="rounded-full bg-accent px-2 py-0.5 text-xs text-primary">{items.length}</span></div>
+                <div className="grid" style={columns}>
+                  {Array.from({ length: cols }, (_, i) => (
+                    <button key={i} type="button" disabled={day} onClick={() => { setView("day"); setAnchor(dateOf(i)); }} data-now={isNow(i) || undefined} className="rs-cal-date">
+                      {day ? <span className="text-xs">{i % 3 === 0 ? format({ hour: "numeric" }, start).replace(/\d+/, String(i % 12 || 12)).replace(/[ap]m/i, i < 12 ? "am" : "pm") : ""}</span>
+                        : <><span className="text-xs">{format({ weekday: view === "week" ? "short" : "narrow" }, dateOf(i))}</span><strong>{format({ day: "numeric" }, dateOf(i))}</strong></>}
                     </button>
-                    <div className="grid" style={columns}>
-                      {Array.from({ length: cols }, (_, i) => {
-                        const n = day ? 0 : freeOn(list, i);
-                        return <div key={i} data-now={isNow(i) || undefined} className={`rs-cal-cell grid place-items-center text-xs tabular-nums ${!day && n === 0 ? "font-bold text-danger" : "text-muted"}`}>{day ? "" : view === "week" ? (n ? fmt(t("cal.free"), { n, of: list.length }) : t("cal.full")) : n}</div>;
-                      })}
-                    </div>
-                  </div>
-                  {list.filter((u) => open || of(u.id).length > 0).map((u) => {
-                    const bars = place(of(u.id), from.getTime(), days, day);
-                    const lanes = Math.max(1, ...bars.map((b) => b.lane + 1));
-                    return (
-                      <div key={u.id} className="rs-cal-row rs-cal-unit">
-                        <div className="rs-cal-name flex items-center justify-between gap-2 text-sm"><bdi className="truncate text-muted">{u.assetTag}</bdi>{u.status === "MAINTENANCE" && <span className="text-xs font-semibold text-danger">{t("cal.state.MAINTENANCE")}</span>}</div>
-                        <div className="relative" style={{ minHeight: `${lanes * 2.25 + .5}rem` }}>
-                          {/* Pointer shortcut only: the "Block time" button does the same from the keyboard. */}
-                          <div className="absolute inset-0 grid" style={columns}>
-                            {Array.from({ length: cols }, (_, i) => <div key={i} data-now={isNow(i) || undefined} title={t("cal.block")} onClick={() => setBlock({ day: day ? start : dateOf(i), unitId: u.id })} className="rs-cal-cell cursor-pointer hover:bg-accent" />)}
-                          </div>
-                          {bars.map(({ a, lane, start: s, width }) => (
-                            <button key={a.id} type="button" onClick={() => setPicked(a)} title={describe(a)} className={`rs-cal-bar ${STATE_STYLE[a.state]}`}
-                              style={{ insetInlineStart: `calc(${s}% + 3px)`, width: `calc(${width}% - 6px)`, top: `${lane * 2.25 + .25}rem` }}>
-                              <span className="truncate">{view !== "month" && `${pkClock(a.occupiedFrom)} · `}{text(a)}</span>
-                              <span className="sr-only">, {describe(a)}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
+                  ))}
                 </div>
-              );
-            })}
+              </div>
+              {items.map(({ listing, units: list }) => {
+                // Units with something planned always show; the rest open on click, so idle stock doesn't fill the page.
+                const open = !!toggled[listing.id];
+                return (
+                  <div key={listing.id} className="rs-cal-item">
+                    <div className="rs-cal-row">
+                      <button type="button" aria-expanded={open} title={t("cal.allUnits")} onClick={() => setToggled({ ...toggled, [listing.id]: !open })} className="rs-cal-name flex items-center gap-3 text-start hover:bg-canvas">
+                        <Thumb photos={[listing.cover ? { path: listing.cover, slug: listing.slug } : null]} className="size-12 shrink-0 rounded-xl" />
+                        <span className="min-w-0 flex-1"><span className="line-clamp-2 text-sm leading-tight font-semibold">{listing.titleEn}</span>
+                          <span className="mt-1 block text-xs text-muted">{t("cal.units")} · {list.length}</span>
+                        </span>
+                        <ChevronDown size={16} className={`shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+                      </button>
+                      <div className="grid" style={columns}>
+                        {Array.from({ length: cols }, (_, i) => {
+                          const n = day ? 0 : freeOn(list, i);
+                          return <div key={i} data-now={isNow(i) || undefined} className={`rs-cal-cell grid place-items-center text-xs tabular-nums ${!day && n === 0 ? "font-bold text-danger" : "text-muted"}`}>
+                            {!day && (view === "week" ? (
+                              <span className="rs-cal-availability" data-free={n > 0 || undefined}>
+                                {n ? fmt(t("cal.free"), { n, of: list.length }) : t("cal.full")}
+                              </span>
+                            ) : n)}
+                          </div>;
+                        })}
+                      </div>
+                    </div>
+                    {list.filter((u) => open || of(u.id).length > 0).map((u) => {
+                      const bars = place(of(u.id), from.getTime(), days, day);
+                      const lanes = Math.max(1, ...bars.map((b) => b.lane + 1));
+                      return (
+                        <div key={u.id} className="rs-cal-row rs-cal-unit">
+                          <div className="rs-cal-name flex items-center justify-between gap-2 text-sm"><bdi className="truncate text-muted">{u.assetTag}</bdi>{u.status === "MAINTENANCE" && <span className="text-xs font-semibold text-danger">{t("cal.state.MAINTENANCE")}</span>}</div>
+                          <div className="relative" style={{ minHeight: `${lanes * 2.25 + .5}rem` }}>
+                            {/* Pointer shortcut only: the "Block time" button does the same from the keyboard. */}
+                            <div className="absolute inset-0 grid" style={columns}>
+                              {Array.from({ length: cols }, (_, i) => <div key={i} data-now={isNow(i) || undefined} title={t("cal.block")} onClick={() => setBlock({ day: day ? start : dateOf(i), unitId: u.id })} className="rs-cal-cell cursor-pointer hover:bg-accent" />)}
+                            </div>
+                            {bars.map(({ a, lane, start: s, width }) => (
+                              <button key={a.id} type="button" onClick={() => setPicked(a)} title={describe(a)} className={`rs-cal-bar ${STATE_STYLE[a.state]}`}
+                                style={{ insetInlineStart: `calc(${s}% + 3px)`, width: `calc(${width}% - 6px)`, top: `${lane * 2.25 + .25}rem` }}>
+                                <span className="truncate">{view !== "month" && `${pkClock(a.occupiedFrom)} · `}{text(a)}</span>
+                                <span className="sr-only">, {describe(a)}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
           </div>
+          <ul className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line px-5 py-4 text-xs" aria-label={t("cal.legend")}>
+            {(Object.keys(STATE_STYLE) as State[]).map((s) => <li key={s} className="flex items-center gap-2"><span aria-hidden className={`inline-block h-3.5 w-6 rounded ${STATE_STYLE[s]}`} />{t(`cal.state.${s}` as MessageKey)}</li>)}
+            <li className="ms-auto text-muted">{t("cal.timesNote")}</li>
+          </ul>
         </div>
-      )}
-      {units.length > 0 && (
-        <ul className="mt-4 hidden flex-wrap gap-x-5 gap-y-2 text-sm md:flex" aria-label={t("cal.legend")}>
-          {(Object.keys(STATE_STYLE) as State[]).map((s) => <li key={s} className="flex items-center gap-2"><span aria-hidden className={`inline-block h-3.5 w-6 rounded ${STATE_STYLE[s]}`} />{t(`cal.state.${s}` as MessageKey)}</li>)}
-          <li className="text-muted">{t("cal.timesNote")}</li>
-        </ul>
       )}
 
       {/* Phones get a day-by-day agenda: a seven-column grid is unreadable there. */}
@@ -264,7 +272,7 @@ function Calendar() {
             </dl>
             {picked.booking && <Button asChild size="large" className="w-full"><Link href={`/owner/orders/${picked.booking.id}`}>{t("td.a.OPEN")}<ArrowUpRight size={17} className="rtl:-scale-x-100" aria-hidden /></Link></Button>}
             {!picked.booking && (picked.state === "MAINTENANCE" || picked.state === "BLOCKED") && (
-              <><p className="text-sm text-muted">{t("cal.removeConfirm")}</p><Button variant="danger" size="large" className="w-full" disabled={unblock.isPending} onClick={() => unblock.mutate(picked.id)}>{t("cal.remove")}</Button></>
+              <><p className="text-sm text-muted">{t("cal.removeConfirm")}</p><Button variant="danger" size="large" className="w-full" loading={unblock.isPending} onClick={() => unblock.mutate(picked.id)}>{t("cal.remove")}</Button></>
             )}
             {unblock.isError && <Alert tone="error">{unblock.error.message}</Alert>}
           </div>
@@ -362,8 +370,8 @@ function BlockForm({ units, defaultDate, unitId, onDone }: { units: Unit[]; defa
         </Alert>
       ))}
       <div className="flex gap-2">
-        <Button variant="ghost" onClick={() => go(true)} disabled={submit.isPending}>{t("cal.check")}</Button>
-        <Button onClick={() => go(false)} disabled={submit.isPending || !result?.ok}>{t("cal.save")}</Button>
+        <Button variant="ghost" onClick={() => go(true)} disabled={submit.isPending} loading={submit.isPending && submit.variables === true}>{t("cal.check")}</Button>
+        <Button onClick={() => go(false)} disabled={submit.isPending || !result?.ok} loading={submit.isPending && submit.variables === false}>{t("cal.save")}</Button>
       </div>
     </div>
   );

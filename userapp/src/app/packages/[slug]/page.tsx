@@ -14,7 +14,7 @@ import { useI18n } from "@/components/i18n-provider";
 import { Alert, Button, Card, PageLoading, Pill } from "@/components/ui";
 import { EquipmentImage } from "@/components/equipment-image";
 import { Row } from "@/components/availability";
-import { defaultWin, WindowPicker, winQuery, winRange, type Win } from "@/components/window-picker";
+import { canStart, defaultWin, WindowPicker, winQuery, winRange, type Win } from "@/components/window-picker";
 import { checkoutHref } from "@/lib/booking";
 
 type Availability = {
@@ -142,7 +142,7 @@ export default function PackagePage() {
                 <p className="text-xs text-muted">{t("pkg.depositNote")} {t("price.note")}</p>
               </div>
             )}
-            {a.data?.ok
+            {a.data?.ok && canStart(win.date, win.hour)
               ? <Button asChild size="large" className="w-full"><Link href={checkoutHref({ pkg: k.slug, extras, ...winRange(win) })}>{t("detail.reserve")}</Link></Button>
               : <Button size="large" className="w-full" disabled>{t("detail.reserve")}</Button>}
             <p className="text-center text-xs text-muted">{t("detail.reserveHint")}</p>

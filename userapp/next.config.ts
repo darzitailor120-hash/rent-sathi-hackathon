@@ -8,6 +8,10 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [{ source: "/login", destination: "/auth", permanent: false }];
   },
+  // Never redirect "/x/" to "/x". Another app on the same localhost port (one with trailingSlash: true) can leave
+  // the browser holding a cached permanent redirect "/x" → "/x/"; redirecting back would loop forever
+  // (ERR_TOO_MANY_REDIRECTS). The API and pages answer either form instead.
+  skipTrailingSlashRedirect: true,
   devIndicators: false,
   // The e2e stack builds into its own folder so it never disturbs a running `pnpm dev`.
   distDir: process.env.NEXT_DIST_DIR || ".next",

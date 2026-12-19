@@ -66,6 +66,9 @@ model User {
   email         String         @unique @db.Citext
   phone         String?        @unique
   name          String
+  avatar        String?
+  profileAddress String? @map("profile_address")
+  location      String?
   passwordHash  String         @map("password_hash")
   locale        String         @default("en")
   status        AccountStatus  @default(ACTIVE)
@@ -1209,4 +1212,11 @@ model WorkerHeartbeat {
   version             String?
 
   @@map("worker_heartbeats")
+}
+
+model ListingSettings {
+  id               Int     @id @default(1)
+  approvalRequired Boolean @default(false) @map("approval_required")
+
+  @@map("listing_settings")
 }

@@ -136,6 +136,7 @@ export type AskKey = (typeof ASK_KEYS)[number];
 export const recommendRequestSchema = z
   .object({
     /** Everything the renter typed so far in this conversation, oldest first. */
+    previousIds: z.array(uuid).max(200).optional(),
     messages: z.array(z.string().trim().min(1).max(500)).min(1).max(8),
     answers: z
       .object({ depositIncluded: z.boolean().optional(), skip: z.array(z.enum(ASK_KEYS)).max(ASK_KEYS.length).default([]) })
@@ -190,6 +191,7 @@ export interface RecommendResponse {
   filters: {
     terms: string[];
     city: string | null;
+    cityRequests?: { slug: string; count?: number }[];
     start: string | null;
     end: string | null;
     durationMinutes: number | null;
@@ -200,6 +202,8 @@ export interface RecommendResponse {
     assumedDuration: boolean;
   };
   ask: AskKey | null;
+  clarification?: string | null;
+  locationFallback?: boolean;
   results: Recommendation[];
   packages: Recommendation[];
   unmet: Unmet[];

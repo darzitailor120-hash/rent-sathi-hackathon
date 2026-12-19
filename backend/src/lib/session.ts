@@ -52,7 +52,7 @@ export const loadSession: RequestHandler = async (req, res, next) => {
     where: { tokenDigest: sha256(token) },
     include: { user: { select: { id: true, email: true, name: true, locale: true, status: true, accountType: true, platformRoles: true } } },
   });
-  if (!session || session.revokedAt || session.expiresAt < new Date() || session.user.status === "DELETED") {
+  if (!session || session.revokedAt || session.expiresAt < new Date() || session.user.status !== "ACTIVE") {
     clearSessionCookie(res);
     return next();
   }

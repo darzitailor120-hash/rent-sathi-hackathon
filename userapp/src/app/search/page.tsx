@@ -6,7 +6,8 @@ import { ArrowDownWideNarrow, CalendarDays, MapPin, Search, SearchX, SlidersHori
 import Link from "next/link";
 import { CITIES, cityBySlug } from "@rentsathi/shared";
 import { useI18n } from "@/components/i18n-provider";
-import { LocationPicker, type Place } from "@/components/location-picker";
+import { placeParams, usePlace } from "@/components/place-provider";
+import { LocationDropdown, type Place } from "@/components/location-picker";
 import { CardSkeleton, ListingCard } from "@/components/listing-card";
 import { PageHead } from "@/components/page-head";
 import { SortMenu } from "@/components/sort-menu";
@@ -34,7 +35,7 @@ function SearchInner() {
   const pathname = usePathname();
   const categories = useCategories();
   const [showFilters, setShowFilters] = useState(false);
-  const [whereOpen, setWhereOpen] = useState(false);
+  const { place: savedPlace, choosePlace } = usePlace();
   const [requested, setRequested] = useState(false);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestParams = useRef<URLSearchParams>(params);
@@ -48,13 +49,25 @@ function SearchInner() {
   useEffect(() => () => { if (pending.current) clearTimeout(pending.current); }, []);
 
   const query = apiParams(params);
+  const cityParam = params.get("city");
+  const lat = params.get("lat");
+  const lng = params.get("lng");
+  const place: Place = lat && lng ? { lat: Number(lat), lng: Number(lng) }
+    : cityParam ? { city: cityParam } : savedPlace;
+  placeParams(place).forEach((value, key) => query.set(key, value));
+  useEffect(() => {
+    if (lat && lng) choosePlace({ lat: Number(lat), lng: Number(lng) });
+    else if (cityParam && cityBySlug(cityParam)) choosePlace({ city: cityParam });
+  }, [cityParam, lat, lng, choosePlace]);
   const results = useSearch(query);
   const window = selectedWindow(params.get("start"), params.get("end"));
   const windowParam = window && !results.isPlaceholderData ? winQuery(window) : undefined;
   const items = results.data?.pages.flatMap((page) => page.items) ?? [];
-  const place: Place = params.has("lat") && params.has("lng")
-    ? { lat: Number(params.get("lat")), lng: Number(params.get("lng")) }
-    : { city: params.get("city") ?? undefined };
+  function locationChanges(next: Place) {
+    choosePlace(next);
+    return { city: next.city, lat: next.lat?.toString(), lng: next.lng?.toString(),
+      radiusKm: next.lat === undefined ? undefined : params.get("radiusKm") ?? undefined };
+  }
   const usingGps = place.lat !== undefined;
   const category = categories.data?.items.find((c) => c.slug === params.get("category"));
   const city = place.city ? cityBySlug(place.city) : undefined;
@@ -164,15 +177,9 @@ function SearchInner() {
         }}>
           <SearchField icon={CalendarDays} label={t("home.date")} value={window ? pkDateTime(new Date(params.get("start")!), locale) : t("home.anyDate")} />
         </SearchDates>
-        <Sheet title={t("home.where")} closeLabel={t("common.close")} open={whereOpen} onOpenChange={setWhereOpen}
-          trigger={<SearchField icon={MapPin} label={t("home.where")} value={where} />}>
-          <LocationPicker value={place} onChange={(next) => {
-            setWhereOpen(false);
-            update(next.lat !== undefined
-              ? { lat: String(next.lat), lng: String(next.lng), city: undefined }
-              : { city: next.city, lat: undefined, lng: undefined, radiusKm: undefined });
-          }} />
-        </Sheet>
+        <LocationDropdown value={place} onChange={next => update(locationChanges(next))}>
+          <SearchField icon={MapPin} label={t("home.where")} value={where} />
+        </LocationDropdown>
         <Button type="submit" size="large" className="max-md:hidden"><Search size={18} aria-hidden />{t("search.button")}</Button>
       </form>
 
@@ -215,7 +222,7 @@ function SearchInner() {
               <p className="text-sm text-muted">{t("search.tryCities")}</p>
               <div className="flex flex-wrap justify-center gap-2">
                 {CITIES.filter((city) => city.slug !== place.city).slice(0, 7).map((city) => (
-                  <Button key={city.slug} variant="ghost" onClick={() => update({ city: city.slug, lat: undefined, lng: undefined, radiusKm: undefined })}>
+                  <Button key={city.slug} variant="ghost" onClick={() => update(locationChanges({ city: city.slug }))}>
                     {locale === "ur" ? city.nameUr : city.nameEn}
                   </Button>
                 ))}

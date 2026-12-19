@@ -1,3 +1,4 @@
+import { PROFILE_AND_LISTING_PHOTO_MAX_BYTES } from "@rentsathi/shared";
 import sharp, { type Metadata } from "sharp";
 import { createHash } from "node:crypto";
 import { AppError } from "./errors";
@@ -15,7 +16,7 @@ const sha256 = (b: Buffer) => createHash("sha256").update(b).digest("hex");
  */
 export async function processPhoto(input: Buffer) {
   if (!input.length) throw bad("Empty file");
-  if (input.length > PHOTO_MAX_BYTES) throw bad("Photos must be 8 MB or smaller");
+  if (input.length > PROFILE_AND_LISTING_PHOTO_MAX_BYTES) throw bad("Photos must be 2 MB or smaller");
   let meta: Metadata;
   try {
     meta = await sharp(input, { limitInputPixels: 50_000_000 }).metadata();
@@ -23,7 +24,6 @@ export async function processPhoto(input: Buffer) {
     throw bad("This file is not a readable image");
   }
   if (!meta.format || !["jpeg", "png", "webp"].includes(meta.format)) throw bad("Use a JPEG, PNG or WebP photo");
-  if ((meta.width ?? 0) < 200 || (meta.height ?? 0) < 150) throw bad("Photo is too small (min 200×150)");
 
   const { data, info } = await sharp(input, { limitInputPixels: 50_000_000 })
     .rotate()

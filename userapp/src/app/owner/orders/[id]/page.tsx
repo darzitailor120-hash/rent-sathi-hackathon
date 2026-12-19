@@ -1,13 +1,15 @@
 "use client";
-import { Download, HandCoins } from "lucide-react";
-import { useRef, useState } from "react";
+import { CalendarClock, Download, HandCoins } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { BOOKING_RULES } from "@rentsathi/shared";
+import { pkDateTime } from "@/lib/format";
 import { useI18n } from "@/components/i18n-provider";
 import { Thumb } from "@/components/workspace/thumb";
 import { stepOf, when, type Photo } from "@/lib/tasks";
 import { BackLink } from "@/components/page-head";
-import { Alert, Button, buttonStyles, Card, Field, PageLoading } from "@/components/ui";
+import { Alert, Button, buttonStyles, Card, Field, inputStyles, PageLoading } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { BookingView } from "@/lib/booking";
 import { fmt, money, orderInvoiceUrl, pkTime, postIdem } from "@/lib/owner";
@@ -99,7 +101,14 @@ function Order() {
 
       <div className="rs-split rs-split-work">
         <div>
-          {/* The one thing to do now comes first, already open. */}
+          {["CONFIRMED", "READY"].includes(o.status) && o.outbound === "PICKUP" && o.returnMethod === "SELF_RETURN" && (
+            <PickupTime key={o.version} order={o} onSaved={(updated) => {
+              qc.setQueryData(["order", id], { ...o, ...updated });
+              for (const queryKey of [["orders"], ["calendar"], ["booking", id], ["bookings"], ["availability"], ["order-preview", id]]) {
+                void qc.invalidateQueries({ queryKey });
+              }
+            }} />
+          )}
           {cashDue > 0 && (
             <section className="flex items-center gap-4 rounded-2xl bg-pending-bg p-5 text-pending">
               <HandCoins size={28} className="shrink-0" aria-hidden />
@@ -194,3 +203,81 @@ function Order() {
   );
 }
 
+
+function PickupTime({ order, onSaved }: { order: OrderDetail; onSaved: (updated: OrderDetail) => void }) {
+  const { t, locale } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [day, setDay] = useState<string>();
+  const [selected, setSelected] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setInterval(() => tick((n) => n + 1), 30000);
+    return () => window.clearInterval(timer);
+  }, [open]);
+
+  const earliest = Date.now() + BOOKING_RULES.ownerPickupLeadMinutes * 60_000;
+  const local = new Date(earliest + 5 * 3_600_000).toISOString();
+  const firstDay = local.slice(0, 10);
+  const date = day ?? firstDay;
+  const minimum = date === firstDay ? local.slice(11, 16) : "00:00";
+  const time = selected || (date === firstDay ? minimum : "10:00");
+  const quick = date === firstDay && time === minimum;
+  const candidate = quick ? new Date(earliest) : new Date(`${date}T${time}:00+05:00`);
+  const start = +candidate >= earliest && +candidate !== Date.parse(order.startAt) ? candidate : null;
+  const end = start && new Date(+start + Date.parse(order.endAt) - Date.parse(order.startAt));
+  const changeDay = (value?: string) => { setDay(value); setSelected(""); setError(""); };
+
+  return (
+    <Card className="mt-4 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <CalendarClock className="shrink-0 text-primary" size={22} aria-hidden />
+          <div>
+            <h2 className="text-sm text-muted">{t("ord.pickupTime")}</h2>
+            <p className="font-bold">{pkDateTime(order.startAt, locale)}</p>
+          </div>
+        </div>
+        <Button variant="ghost" aria-expanded={open} disabled={busy} onClick={() => { changeDay(); setOpen(!open); }}>
+          {t(open ? "common.cancel" : "ord.changePickup")}
+        </Button>
+      </div>
+      {open && (
+        <form className="grid gap-4 border-t border-line pt-4 sm:grid-cols-2" onSubmit={async (e) => {
+          e.preventDefault();
+          if (!start || busy) return;
+          setBusy(true);
+          setError("");
+          try {
+            const updated = await postIdem<OrderDetail>(`/owner/orders/${order.id}/change-pickup`, crypto.randomUUID(), {
+              startAt: quick ? "earliest" : start.toISOString(), version: order.version,
+            });
+            onSaved(updated);
+          } catch (err) {
+            setError((err as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}>
+          <p className="text-sm text-muted sm:col-span-2">{t("ord.pickupHint")}</p>
+          <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+            {t("when.date")}
+            <input type="date" className={inputStyles} min={firstDay} required disabled={busy} value={date} onChange={(e) => changeDay(e.target.value)} />
+          </label>
+          <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+            {t("when.time")} (PKT)
+            <input type="time" className={inputStyles} required disabled={busy} min={minimum} step={60} value={time}
+              onChange={(e) => { setSelected(e.target.value); setError(""); }} />
+          </label>
+          <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
+            <p className="text-sm">{end ? <>{t("when.returns")} <strong>{pkDateTime(end, locale)}</strong></> : t("ord.chooseLater")}</p>
+            <Button type="submit" disabled={!start || busy} loading={busy}>{t("ord.savePickup")}</Button>
+          </div>
+          {error && <div className="sm:col-span-2"><Alert tone="error">{error}</Alert></div>}
+        </form>
+      )}
+    </Card>
+  );
+}

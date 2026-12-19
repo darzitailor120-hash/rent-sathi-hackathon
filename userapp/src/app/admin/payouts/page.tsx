@@ -1,30 +1,26 @@
 "use client";
-import { Wallet as HeadingIcon } from "lucide-react";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { OpsStatus } from "@/components/workspace/ops-status";
+import { Banknote, CircleCheckBig, Landmark, ListChecks, RefreshCw, RotateCcw, Send, TriangleAlert, Wallet } from "lucide-react";
 import { useI18n } from "@/components/i18n-provider";
-import { Alert, Button, Card } from "@/components/ui";
+import { Alert, Button } from "@/components/ui";
+import { Avatar, Badge, DataTable, EmptyState, PageHeader, Panel, StatCard, statusTone, type Column } from "@/components/workspace/kit";
 import { api } from "@/lib/api";
 import { fmt, money, pkTime, postIdem } from "@/lib/owner";
 import { send } from "@/lib/ops";
 import type { MessageKey } from "@/i18n/messages";
 
-type Eligible = { organizationId: string; name: string; account: { bankName: string; last4: string } | null; total: number; items: { bookingId: string; reference: string; amount: number }[] };
+type Eligible = { id: string; organizationId: string; name: string; account: { bankName: string; last4: string } | null; total: number; items: { bookingId: string; reference: string; amount: number }[] };
 type PayoutRow = { id: string; organization?: string; amount: number; status: string; accountLast4: string; bookings: number; createdAt: string };
 type Run = { id: string; day: string; ok: boolean; issues: { kind: string; detail: string }[]; createdAt: string };
 
-export default function PayoutsPage() {
-  return <Payouts />;
-}
-
 /** Finance: release supplier payouts and watch the daily reconciliation. */
-function Payouts() {
+export default function PayoutsPage() {
   const { t } = useI18n();
   const qc = useQueryClient();
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const eligible = useQuery({ queryKey: ["payouts-eligible"], queryFn: () => api<{ items: Eligible[] }>("/finance/payouts/eligible") });
+  const eligible = useQuery({ queryKey: ["payouts-eligible"], queryFn: () => api<{ items: Omit<Eligible, "id">[] }>("/finance/payouts/eligible") });
   const history = useQuery({ queryKey: ["payouts-history"], queryFn: () => api<{ items: PayoutRow[] }>("/finance/payouts") });
   const recon = useQuery({ queryKey: ["reconciliation"], queryFn: () => api<{ items: Run[] }>("/finance/reconciliation") });
 
@@ -43,68 +39,70 @@ function Payouts() {
     }
   };
 
+  const ready: Eligible[] = (eligible.data?.items ?? []).map((o) => ({ ...o, id: o.organizationId }));
+  const readyTotal = ready.reduce((s, o) => s + o.total, 0);
+  const paid = (history.data?.items ?? []).filter((p) => p.status === "PAID" || p.status === "SUCCEEDED");
+  const lastRun = recon.data?.items[0];
+
+  const eligibleCols: Column<Eligible>[] = [
+    { key: "name", header: t("adm.col.supplier"), sort: (o) => o.name, cell: (o) => <span className="flex items-center gap-3"><Avatar name={o.name} size="sm" /><span className="font-semibold">{o.name}</span></span> },
+    { key: "acct", header: t("po.col.account"), hideBelow: "md", cell: (o) => o.account ? <span className="inline-flex items-center gap-1.5"><Landmark size={14} className="text-muted" aria-hidden />{o.account.bankName} ••{o.account.last4}</span> : <Badge tone="red">{t("po.noAcct")}</Badge> },
+    { key: "n", header: t("ov.t.bookings"), hideBelow: "lg", sort: (o) => o.items.length, cell: (o) => <span title={o.items.map((i) => i.reference).join(", ")} className="tabular-nums">{o.items.length}</span> },
+    { key: "total", header: t("rf.col.amount"), align: "end", sort: (o) => o.total, cell: (o) => <span className="font-semibold tabular-nums"><bdi>{money(o.total)}</bdi></span> },
+    {
+      key: "act", header: <span className="sr-only">{t("po.releaseShort")}</span>, align: "end", cell: (o) => (
+        <Button disabled={!o.account} loading={busy === o.organizationId} onClick={() => run(o.organizationId, () => postIdem("/finance/payouts", crypto.randomUUID(), { organizationId: o.organizationId }))}>
+          <Send size={15} aria-hidden />{t("po.releaseShort")}
+        </Button>
+      ),
+    },
+  ];
+  const historyCols: Column<PayoutRow>[] = [
+    { key: "when", header: t("ov.col.created"), sort: (p) => p.createdAt, cell: (p) => <span className="whitespace-nowrap text-muted">{pkTime(p.createdAt)}</span> },
+    { key: "org", header: t("adm.col.supplier"), sort: (p) => p.organization ?? "", cell: (p) => <span className="font-medium">{p.organization ?? "—"}</span> },
+    { key: "acct", header: t("po.col.account"), hideBelow: "lg", cell: (p) => <span className="text-muted">••{p.accountLast4}</span> },
+    { key: "n", header: t("ov.t.bookings"), hideBelow: "md", cell: (p) => <span className="tabular-nums">{p.bookings}</span> },
+    { key: "status", header: t("dash.status"), cell: (p) => <Badge dot tone={statusTone(p.status)}>{t(`pst.${p.status}` as MessageKey)}</Badge> },
+    { key: "amount", header: t("rf.col.amount"), align: "end", sort: (p) => p.amount, cell: (p) => <span className="font-semibold tabular-nums"><bdi>{money(p.amount)}</bdi></span> },
+    { key: "act", header: <span className="sr-only">{t("rf.retry")}</span>, align: "end", cell: (p) => p.status === "PENDING" ? <Button variant="ghost" loading={busy === p.id} onClick={() => run(p.id, () => postIdem(`/finance/payouts/${p.id}/retry`, crypto.randomUUID()))}><RotateCcw size={15} aria-hidden />{t("rf.retry")}</Button> : null },
+  ];
+
   return (
-    <div className="rs-page space-y-5">
-      <header className="rs-page-head">
-        <div><h1 className="rs-workspace-title">{t("po.title")}</h1><p>{t("po.subtitle")}</p></div>
-        <OpsStatus />
-      </header>
+    <div className="space-y-6">
+      <PageHeader title={t("po.title")} description={t("po.subtitle")} />
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <StatCard icon={Wallet} label={t("po.stat.ready")} value={eligible.data ? money(readyTotal) : "—"} hint={fmt(t("po.stat.readyHint"), { n: ready.length })} />
+        <StatCard icon={Banknote} tone="green" label={t("po.stat.paid")} value={history.data ? money(paid.reduce((s, p) => s + p.amount, 0)) : "—"} hint={fmt(t("po.stat.paidHint"), { n: paid.length })} />
+        <StatCard icon={RotateCcw} tone="amber" label={t("po.stat.pending")} value={history.data ? (history.data.items.filter((p) => p.status === "PENDING").length) : "—"} hint={t("po.stat.pendingHint")} />
+        <StatCard icon={lastRun?.ok === false ? TriangleAlert : ListChecks} tone={lastRun?.ok === false ? "red" : "blue"} label={t("po.recon")}
+          value={lastRun ? (lastRun.ok ? t("po.ok") : fmt(t("po.issues"), { n: lastRun.issues.length })) : "—"} hint={lastRun ? <span dir="ltr">{lastRun.day}</span> : undefined} />
+      </div>
       {err && <Alert tone="error">{err}</Alert>}
       {eligible.isError && <Alert tone="error">{eligible.error.message}</Alert>}
 
-      <section className="space-y-3 pb-4" aria-labelledby="payouts-eligible">
-        <h2 id="payouts-eligible" className="rs-section-title">{t("po.eligible")}</h2>
-        {eligible.data?.items.length === 0 && <Card className="rs-empty"><HeadingIcon size={24} aria-hidden /><p>{t("po.none")}</p></Card>}
-        <ul className="rs-rows">
-          {eligible.data?.items.map((o) => (
-            <li key={o.organizationId}>
-              <div className="min-w-0">
-                <p className="font-semibold">{o.name}</p>
-                <p className="text-sm text-muted">{fmt(t("po.bookings"), { n: o.items.length })} · {o.account ? `${o.account.bankName} ••${o.account.last4}` : t("po.noAcct")} · <bdi>{o.items.map((i) => i.reference).join(", ")}</bdi></p>
-              </div>
-              <Button disabled={!o.account || busy === o.organizationId}
-                onClick={() => run(o.organizationId, () => postIdem("/finance/payouts", crypto.randomUUID(), { organizationId: o.organizationId }))}>
-                {fmt(t("po.release"), { amount: money(o.total) })}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <Panel title={t("po.eligible")} description={t("po.eligibleLead")} bodyClassName="">
+        <DataTable label={t("po.eligible")} rows={ready} loading={eligible.isPending} columns={eligibleCols} search={(o) => `${o.name} ${o.items.map((i) => i.reference).join(" ")}`}
+          empty={<EmptyState icon={CircleCheckBig} title={t("po.none")} />} />
+      </Panel>
 
-      <div className="grid items-start gap-5 lg:grid-cols-2">
-      <Card className="space-y-3">
-        <h2 className="font-bold">{t("po.history")}</h2>
-        {history.data?.items.length === 0 && <p className="text-sm text-muted">{t("fin.noPayouts")}</p>}
-        <ul className="divide-y divide-line text-sm">
-          {history.data?.items.map((p) => (
-            <li key={p.id} className="flex flex-wrap justify-between gap-2 py-3">
-              <span>{pkTime(p.createdAt)} · {p.organization} · {fmt(t("fin.payoutLine"), { amount: money(p.amount), last4: p.accountLast4, n: p.bookings })}</span>
-              <span className="flex items-center gap-2 text-muted">
-                {t(`pst.${p.status}` as MessageKey)}
-                {p.status === "PENDING" && <Button variant="ghost" disabled={busy === p.id} onClick={() => run(p.id, () => postIdem(`/finance/payouts/${p.id}/retry`, crypto.randomUUID()))}>{t("rf.retry")}</Button>}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </Card>
-
-      <Card className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-bold">{t("po.recon")}</h2>
-            <p className="text-sm text-muted">{t("po.reconHint")}</p>
-          </div>
-          <Button variant="ghost" disabled={busy === "recon"} onClick={() => run("recon", () => send("/finance/reconciliation/run", "POST"))}>{t("po.runNow")}</Button>
-        </div>
-        <ul className="divide-y divide-line text-sm">
-          {recon.data?.items.map((r) => (
-            <li key={r.id} className="space-y-1 py-3">
-              <p><span dir="ltr">{r.day}</span> · <span className={r.ok ? "text-success" : "text-danger"}>{r.ok ? t("po.ok") : fmt(t("po.issues"), { n: r.issues.length })}</span></p>
-              {!r.ok && <ul className="list-disc ps-5 text-muted">{r.issues.map((i, n) => <li key={n}>{i.detail}</li>)}</ul>}
-            </li>
-          ))}
-        </ul>
-      </Card>
+      <div className="grid items-start gap-6 xl:grid-cols-3">
+        <Panel className="xl:col-span-2" title={t("po.history")} bodyClassName="">
+          <DataTable label={t("po.history")} rows={history.data?.items ?? []} loading={history.isPending} columns={historyCols} search={(p) => `${p.organization} ${p.accountLast4}`}
+            empty={<EmptyState icon={Banknote} title={t("fin.noPayouts")} />} />
+        </Panel>
+        <Panel title={t("po.recon")} description={t("po.reconHint")}
+          actions={<Button variant="ghost" loading={busy === "recon"} onClick={() => run("recon", () => send("/finance/reconciliation/run", "POST"))}><RefreshCw size={15} aria-hidden />{t("po.runNow")}</Button>}>
+          {recon.data?.items.length === 0 && <p className="text-sm text-muted">{t("po.noRuns")}</p>}
+          <ol className="relative space-y-4 border-s border-line ps-5">
+            {recon.data?.items.slice(0, 10).map((r) => (
+              <li key={r.id} className="relative text-sm">
+                <span aria-hidden className={`absolute -start-[1.65rem] top-1 size-3 rounded-full ring-4 ring-surface ${r.ok ? "bg-success" : "bg-danger"}`} />
+                <p className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold" dir="ltr">{r.day}</span><Badge tone={r.ok ? "green" : "red"}>{r.ok ? t("po.ok") : fmt(t("po.issues"), { n: r.issues.length })}</Badge></p>
+                {!r.ok && <ul className="mt-1.5 list-disc space-y-0.5 ps-4 text-xs text-muted">{r.issues.map((i, n) => <li key={n}>{i.detail}</li>)}</ul>}
+              </li>
+            ))}
+          </ol>
+        </Panel>
       </div>
     </div>
   );

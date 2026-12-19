@@ -1,6 +1,8 @@
 "use client";
 // Helpers for the phase 4b screens: periods in Pakistan time, statements, settings and van tasks.
 import { api, API_URL, ApiRequestError } from "./api";
+import { notifyError } from "./api-toast";
+import { toast } from "sonner";
 
 const PK = 5 * 3_600_000;
 const DAY = 86_400_000;
@@ -60,13 +62,21 @@ export const send = <T,>(path: string, method: "PUT" | "PATCH" | "DELETE" | "POS
 
 /** Downloads the statement CSV with the session cookie and saves it under the server's file name. */
 export async function downloadCsv(query: string) {
-  const res = await fetch(`${API_URL}/owner/statements.csv?${query}`, { credentials: "include" });
-  if (!res.ok) throw new ApiRequestError(res.status, await res.json().catch(() => null));
+  const path = "/owner/statements.csv";
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}?${query}`, { credentials: "include", cache: "no-store" });
+    if (!res.ok) throw new ApiRequestError(res.status, await res.json().catch(() => null));
+  } catch (error) {
+    notifyError("GET", path, error);
+    throw error;
+  }
   const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "rentsathi-statement.csv";
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
   a.click();
+  toast.success("Statement downloaded", { id: "api:statement" });
   URL.revokeObjectURL(url);
 }

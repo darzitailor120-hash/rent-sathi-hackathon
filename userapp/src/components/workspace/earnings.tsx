@@ -1,11 +1,13 @@
 "use client";
 import { useState } from "react";
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { money } from "@/lib/owner";
 import { addDays, type Statement } from "@/lib/ops";
 import { pkDayOf } from "@/lib/tasks";
 import { useI18n } from "../i18n-provider";
 
 const NOT_EARNED = ["PAYOUT", "CASH"];
+const compact = (n: number) => new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
 /** Net earnings per Pakistan day, with empty days filled in. */
 export function dailyEarnings(lines: Statement["lines"], from: string, to: string) {
@@ -48,5 +50,36 @@ export function EarningsChart({ days, height = 120 }: { days: { day: string; amo
       </div>
       <figcaption className="mt-2 flex justify-between text-xs text-muted"><span>{label(days[0]!.day)}</span><span>{label(days.at(-1)!.day)}</span></figcaption>
     </figure>
+  );
+}
+
+/** Area chart of daily earnings, styled like the admin overview chart. */
+export function EarningsArea({ days, height = 260 }: { days: { day: string; amount: number }[]; height?: number }) {
+  const { t } = useI18n();
+  if (!days.length) return null;
+  return (
+    <div style={{ height }} className="text-primary" role="img" aria-label={t("td.chart")}>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={days} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+          <defs>
+            <linearGradient id="ownerEarnFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="currentColor" stopOpacity={0.28} />
+              <stop offset="100%" stopColor="currentColor" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid vertical={false} className="text-line" stroke="#e5e7eb" strokeDasharray="3 3" />
+          <XAxis dataKey="day" tickFormatter={label} tickLine={false} axisLine={false} minTickGap={28} tick={{ fill: "#6b7280", fontSize: 12 }} />
+          <YAxis tickFormatter={(v: number) => compact(v / 100)} tickLine={false} axisLine={false} width={44} tick={{ fill: "#6b7280", fontSize: 12 }} />
+          <Tooltip cursor={{ stroke: "#9ca3af", strokeDasharray: "4 4" }}
+            content={({ active, payload, label: l }) => active && payload?.length ? (
+              <div className="rounded-xl border border-line bg-surface px-3 py-2 text-sm shadow-lift">
+                <p className="text-xs text-muted">{label(String(l))}</p>
+                <p className="font-semibold tabular-nums"><bdi>{money(Number(payload[0]!.value))}</bdi></p>
+              </div>
+            ) : null} />
+          <Area type="monotone" dataKey="amount" stroke="currentColor" strokeWidth={2} fill="url(#ownerEarnFill)" activeDot={{ r: 5, strokeWidth: 2, stroke: "#fff", fill: "currentColor" }} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
   );
 }

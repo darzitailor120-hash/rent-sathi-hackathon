@@ -83,6 +83,49 @@ async function ledgerBalanced() {
   expect(s("DEBIT")).toBe(s("CREDIT"));
 }
 
+describe("owner pickup changes", () => {
+  it("allows pickup in exactly five minutes and rejects shorter notice", async () => {
+    const { owner, l } = await setup();
+    const renter = await register("renter");
+    const id = await paid(renter.c, l.id, soon(24));
+    const url = `/owner/orders/${id}/change-pickup`;
+    const { version } = await prisma.booking.findUniqueOrThrow({ where: { id } });
+    expect((await idem(owner.c, url, { version, startAt: new Date(Date.now() + 240000).toISOString() })).status).toBe(422);
+    const before = Date.now();
+    const result = await idem(owner.c, url, { version, startAt: "earliest" });
+    expect(result.status).toBe(200);
+    expect(Date.parse(result.body.startAt)).toBeGreaterThanOrEqual(before + 300000);
+    expect(Date.parse(result.body.startAt)).toBeLessThanOrEqual(Date.now() + 300000);
+  });
+
+  it("moves ready reservations together, rejecting past, unauthorized, overlapping and stale changes", async () => {
+    const { owner, l } = await setup();
+    const renter = await register("renter");
+    const old = soon(48);
+    const { id } = await ready(owner, renter.c, l.id, old);
+    const url = `/owner/orders/${id}/change-pickup`;
+    const before = (await owner.c.get(`/owner/orders/${id}`)).body;
+    const next = soon(1.2);
+    const input = { version: before.version, startAt: next.start.toISOString() };
+    expect((await idem(renter.c, url, input)).status).toBe(404);
+    expect((await idem(owner.c, url, { ...input, startAt: soon(-24).start.toISOString() })).status).toBe(422);
+    const busy = soon(24);
+    await paid(renter.c, l.id, busy);
+    expect((await idem(owner.c, url, { ...input, startAt: busy.start.toISOString() })).status).toBe(409);
+    expect((await prisma.booking.findUniqueOrThrow({ where: { id } })).startAt).toEqual(old.start);
+    const key = randomUUID();
+    const result = await idem(owner.c, url, input, key);
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    expect((await idem(owner.c, url, input, key)).status).toBe(200);
+    expect((await idem(owner.c, url, input)).status).toBe(409);
+    expect(result.body).toMatchObject({ status: "READY", startAt: input.startAt, endAt: next.end.toISOString(), money: before.money });
+    expect((await renter.c.get(`/bookings/${id}`)).body.startAt).toBe(input.startAt);
+    const reserved = await prisma.allocation.findFirstOrThrow({ where: { bookingId: id, state: "RESERVED" } });
+    expect(+reserved.occupiedFrom).toBeLessThanOrEqual(+next.start);
+    expect(+reserved.occupiedUntil).toBeGreaterThanOrEqual(+next.end);
+  });
+});
+
 describe("handover (U10)", () => {
   it("needs the right one-time code; wrong, other-booking and reused codes change nothing", async () => {
     const { owner, l } = await setup(2);

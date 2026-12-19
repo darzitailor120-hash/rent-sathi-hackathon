@@ -34,7 +34,8 @@
     ".next-e2e/types/**/*.ts",
     ".next/types/**/*.ts",
     ".next/ui-verification/types/**/*.ts",
-    "next-env.d.ts"
+    "next-env.d.ts",
+    ".next/redesign/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

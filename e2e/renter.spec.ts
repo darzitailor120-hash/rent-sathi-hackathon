@@ -34,10 +34,9 @@ test("browse without an account: home, search and equipment are usable and acces
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expectAccessible(page, "assistant");
   await expectNoHorizontalScroll(page);
-  await page.getByRole("button", { name: /Try an example/ }).click();
-  await page.getByRole("button", { name: "2 pm", exact: true }).click();
-  await page.getByRole("button", { name: "No, rent only", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Best matches" })).toBeVisible();
+  await page.getByRole("button", { name: /Business presentation/ }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /^Best match(es)?$/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: /Epson 3500/ })).toBeVisible();
 });
 
@@ -136,7 +135,7 @@ test("discovery sheets preserve dates and restore focus, with persisted favorite
   await page.getByRole("button", { name: /Location All cities/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Use my location" }).click();
   await expect(page.getByText("Location is off. Choose your city instead.")).toBeVisible();
-  await page.getByRole("dialog").getByLabel("City").selectOption("bahawalpur");
+  await page.getByRole("dialog").getByRole("button", { name: "Bahawalpur" }).click();
   await page.getByRole("textbox", { name: "Equipment or task" }).fill("projector");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/\/search\?.*city=bahawalpur/);

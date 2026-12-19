@@ -1,9 +1,11 @@
 "use client";
+import * as Dialog from "@radix-ui/react-dialog";
+import { Clock3, ImageOff, Maximize2, MessageSquareText, Package, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiRequestError } from "@/lib/api";
-import { evidenceUrl, newKey, postIdem, uploadEvidence, type BookingView, type Dispute } from "@/lib/booking";
+import { evidenceUrl, newKey, postIdem, uploadEvidence, type BookingView, type Dispute, type Inspection } from "@/lib/booking";
 import { fmt, money, pkDateTime, pkToUtc } from "@/lib/format";
 import type { MessageKey } from "@/i18n/messages";
 import { useI18n } from "./i18n-provider";
@@ -37,66 +39,125 @@ export function PickupCode({ code }: { code: string }) {
   );
 }
 
-/** Units on the booking and the pickup/return checklists, with the renter's right to disagree. */
-export function Checklists({ b }: { b: BookingView }) {
+function InspectionPhoto({ id, label }: { id: string; label: string }) {
   const { t } = useI18n();
-  const qc = useQueryClient();
-  const [noteFor, setNoteFor] = useState<string | null>(null);
-  const [note, setNote] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const c = b.custody;
-  if (!c.units.length && !c.inspections.length) return null;
-  const tag = (unitId: string) => c.units.find((u) => u.unitId === unitId)?.assetTag ?? "";
+  const [broken, setBroken] = useState(false);
+  if (broken) return <span className="inline-flex items-center gap-2 text-xs text-muted"><ImageOff size={16} />{t("cu.photoUnavailable")}</span>;
+  return (
+    <Dialog.Root>
+      <Dialog.Trigger type="button" aria-label={label} className="relative size-24 overflow-hidden rounded-xl border border-line bg-surface">
+        {/* eslint-disable-next-line @next/next/no-img-element -- authenticated evidence */}
+        <img src={evidenceUrl(id)} alt="" loading="lazy" onError={() => setBroken(true)} className="size-full object-cover" />
+        <span className="absolute end-1 bottom-1 rounded-md bg-black/65 p-1 text-white"><Maximize2 size={14} aria-hidden /></span>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/75" />
+        <Dialog.Content aria-describedby={undefined} className="fixed top-1/2 left-1/2 z-50 w-[94vw] max-w-3xl -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-surface p-4 text-ink">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <Dialog.Title className="font-bold wrap-anywhere">{label}</Dialog.Title>
+            <Dialog.Close aria-label={t("common.close")} className="grid size-10 shrink-0 place-items-center rounded-full bg-canvas"><X size={18} /></Dialog.Close>
+          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element -- authenticated evidence */}
+          <img src={evidenceUrl(id)} alt={label} className="max-h-[70dvh] w-full rounded-xl object-contain" />
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
 
-  const save = async (unitId: string, stage: string) => {
+function InspectionCard({ bookingId, inspection: i, tag }: { bookingId: string; inspection: Inspection; tag: string }) {
+  const { t, locale } = useI18n();
+  const qc = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState("");
+  const [saving, setSaving] = useState(false);
+  const stage = t(`cu.stage.${i.stage}`);
+  const save = async () => {
+    setSaving(true);
+    setErr("");
     try {
-      const next = await api<BookingView>(`/bookings/${b.id}/inspections/${unitId}/${stage.toLowerCase()}/note`, { method: "POST", body: JSON.stringify({ note }) });
-      qc.setQueryData(["booking", b.id], next);
-      setNoteFor(null);
-      setNote("");
+      const next = await api<BookingView>(`/bookings/${bookingId}/inspections/${i.unitId}/${i.stage.toLowerCase()}/note`, {
+        method: "POST", body: JSON.stringify({ note: note.trim() }),
+      });
+      qc.setQueryData(["booking", bookingId], next);
+      setEditing(false);
     } catch (e) {
       setErr(errText(e));
+    } finally {
+      setSaving(false);
     }
   };
-
   return (
-    <Card className="space-y-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-bold">{t("cu.units")}</h2>
+    <article className="flex min-w-0 flex-col gap-3 rounded-2xl border border-line bg-surface p-4 text-sm">
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-base font-bold">{stage}</h4>
+          <Pill className={i.condition === "OK" ? "bg-accent text-primary" : "bg-danger/10 text-danger"}>{t(`cu.cond.${i.condition}`)}</Pill>
+        </div>
+        <time className="mt-1 block text-xs text-muted" dateTime={i.at}>{pkDateTime(i.at, locale)}</time>
+      </div>
+      {(i.accessoriesExpected > 0 || i.accessoriesCounted > 0) && <p>{fmt(t("cu.accessories"), { n: i.accessoriesCounted, of: i.accessoriesExpected })}</p>}
+      {i.meterReading && <p className="wrap-anywhere">{t("cu.meterLabel")} · {i.meterReading}</p>}
+      {!!i.evidenceIds.length && <div className="flex flex-wrap gap-2">
+        {i.evidenceIds.map((id, n) => <InspectionPhoto key={id} id={id} label={`${tag} · ${stage} · ${n + 1}/${i.evidenceIds.length}`} />)}
+      </div>}
+      {i.notes && <div><p className="mb-1 text-xs font-semibold text-muted">{t("cu.ownerNotes")}</p><p dir="auto" className="whitespace-pre-wrap wrap-anywhere">{i.notes}</p></div>}
+      <div className="mt-auto border-t border-line pt-3">
+        {i.renterNote ? <div><p className="mb-1 text-xs font-semibold text-primary">{t("cu.yourNote")}</p><p dir="auto" className="whitespace-pre-wrap wrap-anywhere">{i.renterNote}</p></div> : editing ? (
+          <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (!saving && note.trim().length >= 3) void save(); }}>
+            <label className="grid gap-2 text-sm font-semibold">{t("cu.yourNote")}
+              <textarea autoFocus required disabled={saving} className={`${inputStyles} py-2.5 font-normal`} rows={3} maxLength={500} placeholder={t("cu.notePlaceholder")} value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+            <span className="text-xs text-muted">{t("cu.noteOnce")} ({note.length}/500)</span>
+            {err && <Alert tone="error">{err}</Alert>}
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" loading={saving} disabled={note.trim().length < 3 || saving}>{t("cu.save")}</Button>
+              <Button type="button" variant="ghost" disabled={saving} onClick={() => { setEditing(false); setNote(""); setErr(""); }}>{t("common.cancel")}</Button>
+            </div>
+          </form>
+        ) : <button type="button" className="flex min-h-9 items-center gap-2 text-start font-semibold text-primary hover:underline" onClick={() => setEditing(true)}>
+          <MessageSquareText size={16} aria-hidden />{t("cu.addNote")}
+        </button>}
+      </div>
+    </article>
+  );
+}
+
+export function Checklists({ b }: { b: BookingView }) {
+  const { t, locale } = useI18n();
+  const c = b.custody;
+  const units = new Map(c.units.map(u => [u.unitId, u]));
+  const ids = [...new Set([...units.keys(), ...c.inspections.map(i => i.unitId)])];
+  if (!ids.length) return null;
+  return (
+    <Card className="min-w-0 space-y-4 rounded-3xl">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-heading text-lg font-bold">{t("cu.units")} <span className="ms-1 rounded-full bg-accent px-2 py-1 text-xs text-primary">{ids.length}</span></h2>
         {c.outstanding > 0 && b.status === "ACTIVE" && <span className="text-sm text-pending">{fmt(t("cu.outstanding"), { n: c.outstanding })}</span>}
       </div>
-      <ul className="divide-y divide-line text-sm">
-        {c.units.map((u) => (
-          <li key={u.unitId} className="flex items-center justify-between gap-2 py-2.5">
-            <bdi className="font-semibold">{u.assetTag}</bdi>
-            <Pill className="bg-accent text-primary">{t(`cu.unit.${u.state}` as MessageKey)}</Pill>
-          </li>
-        ))}
-      </ul>
-      {c.claimDeadline && b.status === "INSPECTION" && <p className="text-sm text-muted">{fmt(t("cu.claimWindow"), { when: pkDateTime(c.claimDeadline) })}</p>}
-      {c.inspections.length > 0 && (
-        <div className="space-y-3">
-          <h3 className="font-bold">{t("cu.checklists")}</h3>
-          {err && <Alert tone="error">{err}</Alert>}
-          {c.inspections.map((i) => (
-            <div key={i.id} className="space-y-2 rounded-xl bg-canvas p-4 text-sm">
-              <p className="font-medium">
-                {t(`cu.stage.${i.stage}` as MessageKey)} · <span dir="ltr">{tag(i.unitId)}</span> · {t(`cu.cond.${i.condition}` as MessageKey)}
-                <span className="ms-2 font-normal text-muted">{pkDateTime(i.at)}</span>
-              </p>
-              <p>{fmt(t("cu.accessories"), { n: i.accessoriesCounted, of: i.accessoriesExpected })}{i.meterReading && ` · ${i.meterReading}`}</p>
-              {i.notes && <p className="text-muted">{i.notes}</p>}
-              <Photos ids={i.evidenceIds} />
-              {i.renterNote ? <p><span className="font-medium">{t("cu.yourNote")}:</span> {i.renterNote}</p> : noteFor === i.id ? (
-                <div className="space-y-2">
-                  <textarea className={`${inputStyles} py-2.5`} rows={2} maxLength={500} placeholder={t("cu.notePlaceholder")} value={note} onChange={(e) => setNote(e.target.value)} />
-                  <Button disabled={note.trim().length < 3} onClick={() => save(i.unitId, i.stage)}>{t("cu.save")}</Button>
-                </div>
-              ) : <Button variant="link" className="px-0" onClick={() => setNoteFor(i.id)}>{t("cu.addNote")}</Button>}
-            </div>
-          ))}
-        </div>
+      {c.claimDeadline && b.status === "INSPECTION" && (
+        <p className="flex items-start gap-2 rounded-xl bg-canvas p-3 text-sm leading-5">
+          <Clock3 size={17} className="mt-0.5 shrink-0 text-primary" aria-hidden />
+          {fmt(t(b.money.deposit > 0 ? "cu.claimWindow" : "cu.claimOnly"), { when: pkDateTime(c.claimDeadline, locale) })}
+        </p>
       )}
+      {ids.map((id) => {
+        const unit = units.get(id);
+        const tag = unit?.assetTag ?? id;
+        const records = c.inspections.filter(i => i.unitId === id).sort((a, b) => a.stage.localeCompare(b.stage));
+        return (
+          <section key={id} className="space-y-3 border-t border-line pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex min-w-0 items-center gap-2 font-bold"><Package size={18} className="shrink-0 text-primary" aria-hidden /><bdi className="wrap-anywhere">{tag}</bdi></h3>
+              {unit && <Pill className="bg-accent text-primary">{t(`cu.unit.${unit.state}` as MessageKey)}</Pill>}
+            </div>
+            {!!records.length && <div className={`grid gap-3 ${records.length > 1 ? "sm:grid-cols-2" : ""}`}>
+              {records.map(i => <InspectionCard key={i.id} bookingId={b.id} inspection={i} tag={tag} />)}
+            </div>}
+          </section>
+        );
+      })}
     </Card>
   );
 }

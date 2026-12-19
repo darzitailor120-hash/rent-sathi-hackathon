@@ -9,14 +9,15 @@ import { useState, type ReactNode } from "react";
 import { Toaster } from "sonner";
 import { localeDirection, type Locale } from "@rentsathi/shared";
 import { I18nProvider, useI18n } from "./i18n-provider";
+import { SessionWatcher } from "./session-watcher";
 
 function Notifications() {
   const { locale } = useI18n();
   const { resolvedTheme } = useTheme();
 
   return (
-    <Toaster dir={localeDirection(locale)} position="top-center" theme={resolvedTheme === "dark" ? "dark" : "light"}
-      offset={16} mobileOffset={12} toastOptions={{ className: "foundation-toast" }} />
+    <Toaster dir={localeDirection(locale)} position="top-right" theme={resolvedTheme === "dark" ? "dark" : "light"}
+      offset={{ top: 92, right: 20 }} mobileOffset={{ top: 88 }} closeButton toastOptions={{ className: "foundation-toast" }} />
   );
 }
 
@@ -31,6 +32,7 @@ export function Providers({ children, initialLocale }: { children: ReactNode; in
             <TooltipProvider delayDuration={250}>
               <NuqsAdapter>{children}</NuqsAdapter>
               <Notifications />
+              <SessionWatcher />
             </TooltipProvider>
           </MotionConfig>
         </I18nProvider>

@@ -61,9 +61,11 @@ export async function publishedListing(
   await owner.c.post(`/owner/listings/${id}/units`, { assetTag: `T-${uid()}` });
   const sub = await owner.c.post(`/owner/listings/${id}/submit`);
   if (sub.status !== 200) throw new Error(`submit failed ${JSON.stringify(sub.body)}`);
-  const ok = await admin.c.post(`/admin/listings/${id}/decision`, { decision: "APPROVE" });
-  if (ok.status !== 200) throw new Error(`approve failed ${JSON.stringify(ok.body)}`);
-  return { id, slug: create.body.slug as string, category: cat };
+  if (sub.body.status === "IN_REVIEW") {
+    const ok = await admin.c.post(`/admin/listings/${id}/decision`, { decision: "APPROVE" });
+    if (ok.status !== 200) throw new Error(`approve failed ${JSON.stringify(ok.body)}`);
+  } else if (sub.body.status !== "PUBLISHED") throw new Error("Expected published listing");
+  return { id, slug: create.body.slug as string, category: cat, submittedStatus: sub.body.status };
 }
 
 export const upload = (c: ReturnType<typeof client>, path: string, body: Buffer, type: string) =>

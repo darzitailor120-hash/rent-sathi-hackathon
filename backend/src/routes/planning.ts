@@ -4,9 +4,13 @@ import { z } from "zod";
 import {
   cityBySlug, compareQuerySchema, mergeParsed, parseRequest, pkStart, quoteItem, quotePackage, recommendFeedbackSchema,
   recommendRequestSchema, windowQuerySchema,
-  type AskKey, type CompareItem, type ParsedRequest, type Recommendation, type RecommendResponse, type Unmet,
+  type CompareItem, type Recommendation, type RecommendResponse, type Unmet,
 } from "@rentsathi/shared";
 import { prisma } from "../lib/db";
+import {
+  understandAssistantMessage,
+  transcribeAssistantAudio,
+} from "../lib/assistant-understanding";
 import { AppError } from "../lib/errors";
 import { hit } from "../lib/rate-limit";
 import { CARD_INCLUDE, distanceM, isVisible, publicKm, toCard, VISIBLE_LISTING, type CardListing } from "../lib/cards";
@@ -14,6 +18,32 @@ import { componentFit, freeUnits, loadBusy, occupiedWindow, readyUnitsByListing 
 import { PUBLIC_INCLUDE, PUBLIC_PACKAGE_WHERE, publicPackage } from "./packages";
 
 export const planning = Router();
+
+
+planning.post("/transcribe", async (req, res) => {
+  await hit(`transcribe:ip:${req.ip}`, 10, 60);
+
+  const input = z.object({
+    audioBase64: z.string().min(1).max(12_000_000),
+    mimeType: z.string().max(100).refine(
+      (value) =>
+        ["audio/webm", "audio/ogg", "audio/mp4", "audio/wav", "audio/mpeg"]
+          .some((type) => value.startsWith(type)),
+      "Unsupported audio format",
+    ),
+  }).strict().parse(req.body);
+
+  const transcript = await transcribeAssistantAudio(
+    input.audioBase64,
+    input.mimeType,
+  );
+
+  if (!transcript) {
+    throw new AppError("INTERNAL", "Audio transcription failed");
+  }
+
+  res.json({ transcript });
+});
 
 // ======================= Listing availability =======================
 
@@ -68,18 +98,6 @@ const WEIGHTS = { task: 0.45, afford: 0.25, proximity: 0.2, rating: 0.1 } as con
 const NEUTRAL_RATING = 0.5; // reviews arrive with completed bookings
 const DEFAULT_MINUTES = 24 * 60;
 const MAX_CANDIDATES = 200;
-
-/** Which question to ask next, one at a time. Skipped questions are not asked again. */
-function nextQuestion(f: ParsedRequest, skip: AskKey[]): AskKey | null {
-  const order: [AskKey, boolean][] = [
-    ["item", f.terms.length === 0],
-    ["day", f.dayOffset === undefined],
-    ["time", f.dayOffset !== undefined && f.hour === undefined],
-    ["duration", f.durationMinutes === undefined],
-    ["deposit", f.budget !== undefined && f.depositIncluded === undefined],
-  ];
-  return order.find(([k, missing]) => missing && !skip.includes(k))?.[0] ?? null;
-}
 
 const singular = (w: string) => (w.length > 3 ? w.replace(/(es|s)$/, "") : w);
 
@@ -137,14 +155,118 @@ function textMatches(l: CardListing, terms: string[]) {
   return terms.filter((t) => hay.includes(t) || hay.includes(singular(t)));
 }
 
+const exampleItems = [
+  { key: "projector", term: "projector", ur: "پروجیکٹر" },
+  { key: "camera", term: "camera", ur: "کیمر" },
+  { key: "speakers", term: "speaker", ur: "اسپیکر" },
+  { key: "drill", term: "drill", ur: "ڈرل" },
+] as const;
+
+// Generic examples need a rentable listing, without a city or a fixed rental window.
+planning.get("/recommendations/examples", async (_req, res) => {
+  const keys = await Promise.all(exampleItems.map(async ({ key, term, ur }) => {
+    const listing = await prisma.listing.findFirst({
+      where: {
+        ...VISIBLE_LISTING,
+        units: { some: { status: "READY" } },
+        AND: [
+          { OR: [{ hourlyRate: { gt: 0 } }, { dailyRate: { gt: 0 } }] },
+          { OR: [
+            { titleEn: { contains: term, mode: "insensitive" } },
+            { titleUr: { contains: ur } },
+            ...(key === "camera" ? [{ category: { slug: "cameras" }, description: { contains: "camera", mode: "insensitive" as const } }] : []),
+          ] },
+        ],
+        NOT: ["screen", "stand", "mount", "case", "cable", "bag", "adapter", "tripod", "drill bits"].map(
+          word => ({ titleEn: { endsWith: word, mode: "insensitive" as const } }),
+        ),
+      },
+      select: { id: true },
+    });
+    return listing ? key : null;
+  }));
+  res.json(keys.filter(Boolean));
+});
+
 planning.post("/recommendations", async (req, res) => {
   await hit(`recommend:ip:${req.ip}`, 60, 60);
   const input = recommendRequestSchema.parse(req.body);
-  const parsed = mergeParsed(input.messages.map(parseRequest));
+  let selectedCategoryId: string | null = null;
+  const categories = await prisma.category.findMany({
+    where: { active: true },
+    select: { id: true, slug: true, nameEn: true, nameUr: true, synonyms: true },
+  });
+  const parts = input.messages.map(parseRequest);
+  const last = parts.at(-1)!;
+  const narrowing = last.singleChoice && parts.length > 1 && (
+    !last.terms.length || /\b(these|those|them)\b|ان میں|in mein se/i.test(input.messages.at(-1)!)
+  );
+  const understood = narrowing ? null : await understandAssistantMessage(input.messages, categories).catch(() => null);
+  const parsed = mergeParsed(understood?.newRequest ? parts.slice(-1) : parts);
+  const single = parsed.singleChoice === true;
+  const shortlist = narrowing && input.previousIds?.length ? input.previousIds : undefined;
+
+  if (understood?.categorySlug) {
+    const category = categories.find(
+      (item) => item.slug === understood.categorySlug,
+    );
+
+    if (category) {
+      selectedCategoryId = category.id;
+    
+      if (parsed.terms.length === 0) {
+        parsed.terms = [category.nameEn];
+      }
+    }
+  }
+
+  if (understood) {
+    if (understood.itemQuery) {
+      const aiQuery = understood.itemQuery.trim();
+
+      if (aiQuery.length > 0) {
+        parsed.terms = aiQuery
+          .split(/[^\p{L}\p{N}]+/u)
+          .filter((term) => term.length > 1)
+          .slice(0, 8);
+      }
+    }
+
+    if (understood.dayOffset !== null && understood.dayOffset >= 0 && understood.dayOffset <= 365)
+      parsed.dayOffset = understood.dayOffset;
+
+    if (understood.hour !== null && understood.hour >= 0 && understood.hour <= 23)
+      parsed.hour = understood.hour;
+
+    if (understood.minute !== null && understood.minute >= 0 && understood.minute <= 59)
+      parsed.minute = understood.minute;
+
+    if (understood.durationMinutes !== null && understood.durationMinutes > 0 && understood.durationMinutes <= 43200)
+      parsed.durationMinutes = understood.durationMinutes;
+
+    if (understood.budget !== null && understood.budget >= 0)
+      parsed.budget = understood.budget;
+
+    if (understood.depositIncluded !== null)
+      parsed.depositIncluded = understood.depositIncluded;
+
+    if (understood.delivery !== null)
+      parsed.delivery = understood.delivery;
+
+    if (understood.city && cityBySlug(understood.city))
+      parsed.city = understood.city;
+  }
   if (input.answers.depositIncluded !== undefined) parsed.depositIncluded = input.answers.depositIncluded;
   if (input.city && !parsed.city && cityBySlug(input.city)) parsed.city = input.city;
 
-  const ask = nextQuestion(parsed, input.answers.skip);
+  // Only an unidentified item blocks browsing. Timing and budget refine results later.
+  const requested = parsed.cityRequests ?? [];
+  const multi = requested.length > 1;
+  const names: string[] = requested.map(r => cityBySlug(r.slug)!.nameEn);
+  if (requested.length) parsed.city = requested[0]!.slug;
+  const clarification = selectedCategoryId || understood?.itemQuery?.trim()
+    ? null : understood?.clarification?.trim() || null;
+  const ask = clarification || !parsed.terms.length ? "item" : null;
   const now = new Date();
   const start = parsed.dayOffset !== undefined && parsed.hour !== undefined ? pkStart(now, parsed.dayOffset, parsed.hour, parsed.minute) : null;
   const minutes = parsed.durationMinutes ?? DEFAULT_MINUTES;
@@ -152,19 +274,14 @@ planning.post("/recommendations", async (req, res) => {
   const depositInBudget = parsed.budget !== undefined ? parsed.depositIncluded ?? false : null;
 
   const filters: RecommendResponse["filters"] = {
-    terms: parsed.terms, city: parsed.city ?? null, start: start?.toISOString() ?? null, end: end?.toISOString() ?? null,
+    terms: parsed.terms, city: multi ? null : parsed.city ?? null, cityRequests: single ? undefined : requested, start: start?.toISOString() ?? null, end: end?.toISOString() ?? null,
     durationMinutes: parsed.durationMinutes ?? null, budget: parsed.budget ?? null,
     depositIncluded: parsed.depositIncluded ?? null, delivery: parsed.delivery ?? null,
     assumedDuration: parsed.durationMinutes === undefined,
   };
-  const reply = (body: Omit<RecommendResponse, "filters" | "matcher">) => res.json({ filters, matcher: "keyword", ...body } satisfies RecommendResponse);
+  const reply = (body: Omit<RecommendResponse, "filters" | "matcher">) =>
+    res.json({ filters, matcher: "keyword", clarification, ...body } satisfies RecommendResponse);
 
-  // Without knowing what they need there is nothing honest to show yet.
-  if (ask === "item" || parsed.terms.length === 0) {
-    reply({ ask: "item", results: [], packages: [], unmet: [], eventId: null });
-    return;
-  }
-  // Ask before searching while key facts are missing; the renter can skip any question.
   if (ask) {
     reply({ ask, results: [], packages: [], unmet: [], eventId: null });
     return;
@@ -172,12 +289,22 @@ planning.post("/recommendations", async (req, res) => {
 
   const city = parsed.city ? cityBySlug(parsed.city) : undefined;
   const origin = input.lat !== undefined && input.lng !== undefined ? { lat: input.lat, lng: input.lng } : city ? { lat: city.lat, lng: city.lng } : null;
+  if (multi) parsed.terms = parsed.terms.map(term => term.toLowerCase().replace(/(projector|speaker|chair|camera|drill)s$/, "$1"));
   const catHits = await matchCategories(parsed.terms);
 
+  if (selectedCategoryId && !catHits.has(selectedCategoryId)) {
+    catHits.set(selectedCategoryId, {
+      terms: parsed.terms,
+      primary: null,
+    });
+  }
+
   // 1. Task match: dictionary (categories + synonyms) or full text.
-  const candidates = await prisma.listing.findMany({
+  const matches = await prisma.listing.findMany({
     where: {
       ...VISIBLE_LISTING,
+      ...(names.length ? { branch: { city: { in: names } } } : {}),
+      ...(shortlist ? { id: { in: shortlist } } : {}),
       OR: [
         { categoryId: { in: [...catHits.keys()] } },
         ...parsed.terms.flatMap((t) => [
@@ -192,16 +319,38 @@ planning.post("/recommendations", async (req, res) => {
     take: MAX_CANDIDATES,
   });
 
+  // A projector screen shares the projector category but cannot replace a projector.
+  const accessoryHeads = new Set(["screen", "stand", "mount", "case", "cable", "bag", "adapter"]);
+  const candidates = single || multi ? matches.filter((listing) => {
+    const head = titleHead(listing.titleEn);
+    return !accessoryHeads.has(head) || parsed.terms.some((term) => singular(term.toLowerCase()) === head);
+  }) : matches;
+
   const unmet = new Set<Unmet>();
   if (!candidates.length) unmet.add("match");
 
   // 2. Location: chosen city, else within 50 km of the renter's GPS point.
-  const located = candidates.filter((l) => {
-    if (city) return l.branch.city === city.nameEn;
-    if (input.lat !== undefined && origin) return distanceM(origin, { lat: l.branch.latitude, lng: l.branch.longitude }) <= 50_000;
-    return true;
-  });
-  if (candidates.length && !located.length) unmet.add("location");
+  const cityMatches = city
+    ? candidates.filter((l) => l.branch.city === city.nameEn)
+    : [];
+
+  const located = city
+    ? single ? cityMatches : candidates
+    : candidates.filter((l) => {
+        if (input.lat !== undefined && origin) {
+          return distanceM(
+            origin,
+            { lat: l.branch.latitude, lng: l.branch.longitude },
+          ) <= 50_000;
+        }
+        return true;
+      });
+
+  if (city && candidates.length && !cityMatches.length) {
+    unmet.add("location");
+  } else if (candidates.length && !located.length) {
+    unmet.add("location");
+  }
 
   // 3. Delivery when asked for.
   const delivering = parsed.delivery ? located.filter((l) => l.delivery) : located;
@@ -234,7 +383,7 @@ planning.post("/recommendations", async (req, res) => {
 
   // 6. Score: 45% task, 25% affordability, 20% proximity, 10% rating (neutral for now). Ties broken by id.
   const cheapest = Math.min(...affordable.map((p) => p.total));
-  const results: Recommendation[] = affordable
+  const ranked: Recommendation[] = affordable
     .map(({ l, q, free, deliveryFee, total }) => {
       const { score: task, matched } = taskMatch(l, parsed.terms, catHits);
       // Within budget, cheaper helps but must not outweigh getting the right thing.
@@ -254,14 +403,22 @@ planning.post("/recommendations", async (req, res) => {
         },
       };
     })
-    .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
-    .slice(0, 3);
+    .sort((a, b) =>
+      Number(b.facts.city === city?.nameEn) -
+        Number(a.facts.city === city?.nameEn) ||
+      b.score - a.score ||
+      a.id.localeCompare(b.id)
+    );
+  const results = multi && !single
+    ? names.flatMap((name, i) => ranked.filter(r => r.facts.city === name).slice(0, requested[i]?.count ?? 3))
+    : ranked.slice(0, single ? 1 : requested[0]?.count ?? 3);
 
   // Packages: offered only when every required component fits the window, location and budget.
-  const pkgs = await prisma.package.findMany({
+  const wantsKit = parsed.terms.some((term) => /^(kits?|packages?|bundles?|کِٹ|پیکج)$/i.test(term));
+  const pkgs = ((single || multi || requested[0]?.count) && !wantsKit) || (single && results.length) ? [] : await prisma.package.findMany({
     where: {
       ...PUBLIC_PACKAGE_WHERE,
-      ...(city ? { branch: { city: city.nameEn } } : {}),
+      ...(shortlist ? { id: { in: shortlist } } : {}),
       OR: [
         { items: { some: { listing: { categoryId: { in: [...catHits.keys()] } } } } },
         ...parsed.terms.map((t) => ({ titleEn: { contains: t, mode: "insensitive" as const } })),
@@ -274,7 +431,7 @@ planning.post("/recommendations", async (req, res) => {
   const packageResults: Recommendation[] = [];
   for (const raw of pkgs) {
     const p = publicPackage(raw);
-    if (!p) continue;
+    if (!p || (names.length ? !names.includes(p.branch.city) : single && city && p.branch.city !== city.nameEn)) continue;
     const required = p.items.filter((i) => !i.optional);
     if (parsed.delivery && required.some((i) => !i.listing.delivery)) continue;
     const pReady = await readyUnitsByListing(required.map((i) => i.listingId));
@@ -301,7 +458,7 @@ planning.post("/recommendations", async (req, res) => {
         itemCount: required.reduce((s, i) => s + i.quantity, 0), discountBps: p.discountBps,
       },
     });
-    if (packageResults.length === 2) break;
+    if (packageResults.length === (single ? 1 : 2)) break;
   }
 
   // Anonymous log: structured filters only. No message text, no user id, no location.
@@ -314,7 +471,22 @@ planning.post("/recommendations", async (req, res) => {
     },
   });
 
-  reply({ ask: null, results, packages: packageResults, unmet: results.length ? [] : [...unmet], eventId: event.id });
+  const allRecommendations = [...results, ...packageResults];
+  
+  const locationFallback = Boolean(
+    !multi && city &&
+    allRecommendations.length > 0 &&
+    !allRecommendations.some((item) => item.facts.city === city.nameEn)
+  );
+  
+  reply({
+    ask: null,
+    results,
+    packages: packageResults,
+    unmet: results.length ? [] : [...unmet],
+    eventId: event.id,
+    locationFallback,
+  });
 });
 
 planning.post("/recommendations/:id/feedback", async (req, res) => {

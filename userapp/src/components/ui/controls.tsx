@@ -52,17 +52,17 @@ export function AppSelect({ options, placeholder, dir, id, ...props }: Omit<Comp
 }) {
   return (
     <Select.Root {...props} dir={dir}>
-      <Select.Trigger id={id} className={cn(inputStyles, "flex items-center justify-between gap-2 text-start")}>
+      <Select.Trigger id={id} className={cn(inputStyles, "group flex cursor-pointer items-center justify-between gap-2 text-start transition hover:border-primary/50 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/20 data-[state=open]:border-primary data-[state=open]:ring-3 data-[state=open]:ring-primary/20 disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted")}>
         <Select.Value placeholder={placeholder} />
-        <Select.Icon asChild><ChevronDown size={16} className="shrink-0 text-muted" aria-hidden /></Select.Icon>
+        <Select.Icon asChild><ChevronDown size={16} className="shrink-0 text-muted transition-transform group-data-[state=open]:rotate-180" aria-hidden /></Select.Icon>
       </Select.Trigger>
       <Select.Portal>
-        <Select.Content position="popper" sideOffset={6} className={cn(popoverStyles, "min-w-[var(--radix-select-trigger-width)]")}>
-          <Select.Viewport>
+        <Select.Content position="popper" sideOffset={6} className={cn(popoverStyles, "min-w-[var(--radix-select-trigger-width)] rounded-2xl p-1.5 shadow-lift")}>
+          <Select.Viewport className="max-h-64">
             {options.map(({ value, label }) => (
-              <Select.Item key={value} value={value} className="flex min-h-11 cursor-default items-center justify-between gap-2 rounded-lg px-3 text-sm outline-none data-[highlighted]:bg-accent">
+              <Select.Item key={value} value={value} className="flex min-h-10 cursor-pointer items-center justify-between gap-2 rounded-xl px-3 text-sm outline-none transition-colors data-[highlighted]:bg-accent data-[state=checked]:font-semibold data-[state=checked]:text-primary">
                 <Select.ItemText>{label}</Select.ItemText>
-                <Select.ItemIndicator><Check size={16} aria-hidden /></Select.ItemIndicator>
+                <Select.ItemIndicator><Check size={16} className="text-primary" aria-hidden /></Select.ItemIndicator>
               </Select.Item>
             ))}
           </Select.Viewport>

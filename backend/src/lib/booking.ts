@@ -67,8 +67,8 @@ export async function listSlots(branchId: string, direction: "OUTBOUND" | "RETUR
 }
 
 /** Weekly hours plus closed days for a branch. */
-export async function branchHours(branchId: string) {
-  const b = await prisma.branch.findUniqueOrThrow({ where: { id: branchId }, select: { openingHours: true, closures: { select: { date: true } } } });
+export async function branchHours(branchId: string, db: Tx = prisma) {
+  const b = await db.branch.findUniqueOrThrow({ where: { id: branchId }, select: { openingHours: true, closures: { select: { date: true } } } });
   const parsed = openingHoursSchema.safeParse(b.openingHours);
   return { openingHours: parsed.success ? parsed.data : {}, closed: b.closures.map((c) => c.date) };
 }
@@ -654,4 +654,49 @@ export async function retryRefund(id: string, actorId: string) {
   await prisma.refund.update({ where: { id }, data: { status: "PENDING", attempts: 0, nextAttemptAt: new Date() } });
   await audit({ actorId, action: "refund.retry", targetType: "refund", targetId: id });
   return processRefund(id);
+}
+
+// Shift the reserved windows together, preserving the price, duration and each unit's buffers.
+export async function changePickup(id: string, actorId: string, version: number, requested: Date | "earliest") {
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM bookings WHERE id = ${id}::uuid FOR UPDATE`;
+      const b = await tx.booking.findUniqueOrThrow({ where: { id } });
+      if (b.version !== version) throw new AppError("CONFLICT", "Order changed. Reload it and try again.");
+      if (!["CONFIRMED", "READY"].includes(b.status) || b.handedOverAt || b.outbound !== "PICKUP" || b.returnMethod !== "SELF_RETURN")
+        throw new AppError("CONFLICT", "Only confirmed or ready pickup and self-return orders can be moved.");
+      // Resolve the quick option here so time spent filling the form cannot expire it.
+      const earliest = Date.now() + BOOKING_RULES.ownerPickupLeadMinutes * MIN;
+      const startAt = requested === "earliest" ? new Date(earliest) : requested;
+      if (+startAt < earliest)
+        throw new AppError("VALIDATION_FAILED", "Choose a pickup time at least five minutes from now.");
+      const shift = +startAt - +b.startAt;
+      if (!shift) throw new AppError("VALIDATION_FAILED", "Choose a different pickup time.");
+      const endAt = new Date(+b.endAt + shift);
+      const hours = await branchHours(b.branchId, tx);
+      if (![startAt, endAt].every((at) => isOpenAt(hours.openingHours, hours.closed, at)))
+        throw new AppError("VALIDATION_FAILED", "The branch must be open for both pickup and return.");
+      if (await tx.extension.findFirst({ where: { bookingId: id, status: { in: ["HELD", "PAID"] } } }))
+        throw new AppError("CONFLICT", "This order has an extension and cannot be moved.");
+      const rows = await tx.allocation.findMany({
+        where: { bookingId: id, state: "RESERVED" }, orderBy: { unitId: "asc" },
+      });
+      if (!rows.length) throw new AppError("CONFLICT", "No reserved units found.");
+      const units = await tx.$queryRaw<{status: string}[]>`SELECT status FROM units WHERE id IN (${Prisma.join(rows.map(r => Prisma.sql`${r.unitId}::uuid`))}) ORDER BY id FOR UPDATE`;
+      if (units.some(u => u.status !== "READY")) throw new AppError("CONFLICT", "The reserved equipment is unavailable.");
+      for (const row of rows) {
+        await tx.allocation.update({
+          where: { id: row.id, version: row.version, state: "RESERVED" },
+          data: { occupiedFrom: new Date(+row.occupiedFrom + shift), occupiedUntil: new Date(+row.occupiedUntil + shift), version: { increment: 1 } },
+        });
+      }
+      await tx.booking.update({ where: { id }, data: { startAt, endAt, version: { increment: 1 } } });
+      const change = { previousStart: b.startAt.toISOString(), previousEnd: b.endAt.toISOString(), startAt: startAt.toISOString(), endAt: endAt.toISOString() };
+      await tx.bookingEvent.create({ data: { bookingId: id, actorId, type: "pickup_rescheduled", data: change } });
+      await audit({ actorId, action: "booking.pickup_rescheduled", targetType: "booking", targetId: id, change }, tx);
+    });
+  } catch (error) {
+    if (isOverlapError(error)) throw new AppError("CONFLICT", "Equipment is already reserved or blocked during this time. Choose another time.");
+    throw error;
+  }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { cityBySlug } from "@rentsathi/shared";
 import type { Place } from "./location-picker";
 
@@ -16,13 +16,13 @@ export function PlaceProvider({ children }: { children: ReactNode }) {
     } catch { /* The location preference is optional. */ }
   }, []);
 
-  const choosePlace = (next: Place) => {
+  const choosePlace = useCallback((next: Place) => {
     setPlace(next);
     try {
       if (next.city) localStorage.setItem(storageKey, JSON.stringify({ city: next.city }));
       else localStorage.removeItem(storageKey);
     } catch { /* The active location still works without storage. */ }
-  };
+  }, []);
 
   return <PlaceContext.Provider value={{ place, choosePlace }}>{children}</PlaceContext.Provider>;
 }

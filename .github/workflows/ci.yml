@@ -1,0 +1,75 @@
+# Fails on migration errors, type errors, lint errors, an out-of-date API document or any failing test.
+name: CI
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CI: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4 # version from packageManager in package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install (lockfile must be up to date)
+        run: pnpm install --frozen-lockfile
+
+      - name: Local configuration
+        run: cp .env.example .env
+
+      - name: Start PostgreSQL (embedded, port 5440)
+        run: |
+          pnpm db:start > /tmp/postgres.log 2>&1 &
+          for i in $(seq 1 90); do (echo > /dev/tcp/127.0.0.1/5440) 2>/dev/null && break; sleep 1; done
+          (echo > /dev/tcp/127.0.0.1/5440) || (cat /tmp/postgres.log; exit 1)
+          sleep 3 # databases are created right after start-up
+
+      - name: Migrations (dev and test databases)
+        run: |
+          pnpm --filter @rentsathi/backend exec prisma generate
+          pnpm db:deploy
+          pnpm --filter @rentsathi/backend exec dotenv -e ../.env -- sh -c 'DATABASE_URL=$TEST_DATABASE_URL prisma migrate deploy'
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: API document is current
+        run: pnpm openapi:check
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Integration tests (real PostgreSQL)
+        run: pnpm test:integration
+
+      - name: Build
+        run: pnpm build
+
+      - name: End-to-end (Playwright)
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm test:e2e
+
+      - name: Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7

@@ -41,12 +41,35 @@ export function workspaceHome(me: MeResponse | null | undefined) {
 }
 
 /** Signs in and returns where to go: the page that asked for it, else the user's workspace, else home. */
+/**
+ * True when the request never got a real answer from the API: the connection dropped, or the dev proxy
+ * answered for a server that is restarting (a 5xx with no JSON body). Real answers, such as a wrong password, are not.
+ */
+export function unreachable(e: unknown) {
+  if (e instanceof DOMException && e.name === "AbortError") return false;
+  if (e instanceof ApiRequestError) return e.status >= 500 && !e.body;
+  return true;
+}
+
+/** Retries a call a few times while the API is unreachable (about 8 s in all, enough for a dev server restart), then gives up with the last error. */
+async function whileUnreachable<T>(call: () => Promise<T>, waits = [800, 1500, 2500, 3500]): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await call();
+    } catch (e) {
+      if (attempt >= waits.length || !unreachable(e) || navigator.onLine === false) throw e; // offline: say so now, retrying cannot help
+      await new Promise((resolve) => setTimeout(resolve, waits[attempt]));
+    }
+  }
+}
+
 export function useSignIn() {
   const qc = useQueryClient();
   return async (credentials: { email: string; password: string }, next: string | null) => {
-    await api("/auth/login", { method: "POST", body: JSON.stringify(credentials) });
+    // Signing in twice is harmless, so a blip (a dev server restart, a dropped connection) is retried quietly.
+    await whileUnreachable(() => api("/auth/login", { method: "POST", body: JSON.stringify(credentials) }));
     qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" && !q.isActive() });
-    const me = await api<MeResponse>("/me");
+    const me = await whileUnreachable(() => api<MeResponse>("/me"));
     qc.setQueryData(["me"], me);
     return next ? safeNext(next) : workspaceHome(me) ?? "/";
   };
@@ -58,9 +81,9 @@ export function applyServerErrors<T extends FieldValues>(e: unknown, setError: U
     for (const [field, msgs] of Object.entries(e.body?.fieldErrors ?? {})) {
       setError(field as Path<T>, { message: msgs[0] });
     }
-    return e.body?.message ?? e.message;
+    return e.message; // the backend's own message (or its raw reply when it was not JSON)
   }
-  return "Network error. Check your connection and retry.";
+  return e instanceof Error && e.message ? e.message : String(e); // no reply at all: the browser's own error
 }
 
 /** Only allow same-site relative redirects after sign-in. */

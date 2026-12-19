@@ -1,5 +1,10 @@
+import sharp from "sharp";
+import { processPhoto } from "../lib/uploads";
 import { Router } from "express";
-import { updateProfileSchema, type MeResponse } from "@rentsathi/shared";
+import { changePasswordSchema, updateProfileSchema, type MeResponse } from "@rentsathi/shared";
+import { audit } from "../lib/audit";
+import { hashPassword, verifyPassword } from "../lib/password";
+import { hit } from "../lib/rate-limit";
 import { prisma } from "../lib/db";
 import { AppError } from "../lib/errors";
 import { requireAuth } from "../lib/session";
@@ -13,7 +18,12 @@ me.get("/me", async (req, res) => {
     where: { userId: u.id },
     include: { organization: { select: { name: true, approvalStatus: true } } },
   });
+  const profile = await prisma.user.findUniqueOrThrow({
+    where: { id: u.id },
+    select: { avatar: true, profileAddress: true, location: true },
+  });
   const body: MeResponse = {
+    ...profile,
     id: u.id,
     email: u.email,
     name: u.name,
@@ -32,8 +42,33 @@ me.get("/me", async (req, res) => {
   res.json(body);
 });
 
+// Change password while signed in. The current password is the proof; every other device is signed out.
+me.post("/me/password", async (req, res) => {
+  const userId = req.user!.id;
+  await hit(`password-change:user:${userId}`, 10, 120);
+  const { currentPassword, newPassword } = changePasswordSchema.parse(req.body);
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
+  if (!(await verifyPassword(user.passwordHash, currentPassword))) {
+    throw new AppError("VALIDATION_FAILED", "Your current password is incorrect", { currentPassword: ["Your current password is incorrect"] });
+  }
+  const passwordHash = await hashPassword(newPassword);
+  const signedOut = await prisma.$transaction(async (tx) => {
+    await tx.user.update({ where: { id: userId }, data: { passwordHash, version: { increment: 1 } } });
+    const { count } = await tx.session.updateMany({ where: { userId, revokedAt: null, id: { not: req.sessionId } }, data: { revokedAt: new Date() } });
+    await tx.verificationToken.updateMany({ where: { userId, purpose: "RESET_PASSWORD", usedAt: null }, data: { usedAt: new Date() } });
+    await audit({ actorId: userId, action: "user.password_changed", targetType: "user", targetId: userId, correlationId: String(req.id) }, tx);
+    return count;
+  });
+  res.json({ changed: true, signedOut });
+});
+
 me.patch("/me", async (req, res) => {
   const data = updateProfileSchema.parse(req.body);
+  if (data.avatar) {
+    const photo = await processPhoto(Buffer.from(data.avatar.split(",")[1]!, "base64"));
+    const thumbnail = await sharp(photo.data).resize(256, 256).webp().toBuffer();
+    data.avatar = "data:image/webp;base64," + thumbnail.toString("base64");
+  }
   const u = await prisma.user.update({ where: { id: req.user!.id }, data: { ...data, version: { increment: 1 } } });
   res.json({ name: u.name, locale: u.locale });
 });

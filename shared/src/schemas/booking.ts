@@ -13,6 +13,7 @@ export const BOOKING_RULES = {
   maxDays: 30,
   /** A rental can't start sooner than this, so the supplier has time to prepare. */
   leadMinutes: 60,
+  ownerPickupLeadMinutes: 5,
   quoteTtlMinutes: 15,
   holdMinutes: 10,
   /** Unpaid pay-on-pickup bookings one renter can have waiting, so stock isn't blocked for free. */

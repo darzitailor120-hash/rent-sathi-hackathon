@@ -11,19 +11,19 @@ const uuid = z.string().uuid();
 
 export const branchInputSchema = z
   .object({
-    name: z.string().trim().min(2).max(80),
+    name: z.string().trim().min(2, "Enter a branch name (at least 2 characters)").max(80),
     city: cityName,
-    area: z.string().trim().min(2).max(80),
-    addressLine: z.string().trim().min(5).max(200),
+    area: z.string().trim().min(2, "Enter the area, e.g. Gulberg or Clifton").max(80),
+    addressLine: z.string().trim().min(5, "Enter the full street address").max(200),
     latitude: z.number().min(-90).max(90),
     longitude: z.number().min(-180).max(180),
-    serviceRadiusKm: z.number().int().min(1).max(200),
+    serviceRadiusKm: z.number({ invalid_type_error: "Enter the delivery radius in km" }).int("Use a whole number of km").min(1, "Use a radius between 1 and 200 km").max(200, "Use a radius between 1 and 200 km"),
   })
   .strict();
 
 export const onboardingSchema = z
   .object({
-    name: z.string().trim().min(2).max(120),
+    name: z.string().trim().min(2, "Enter your business or display name").max(120),
     ownerType: z.enum(["INDIVIDUAL", "BUSINESS"]),
     contactEmail: emailSchema,
     contactPhone: pkPhoneSchema,
@@ -53,7 +53,7 @@ export const listingDraftSchema = z
     categoryId: uuid.nullable(),
     titleEn: z.string().trim().min(1, "Title is required").max(LISTING_LIMITS.titleMax),
     titleUr: z.string().trim().max(LISTING_LIMITS.titleMax).nullable(),
-    description: z.string().trim().max(LISTING_LIMITS.descMax),
+    description: z.string().trim().max(LISTING_LIMITS.descMax, `Description can be at most ${LISTING_LIMITS.descMax} characters`),
     specs: z.record(z.string().trim().min(1).max(60), z.string().trim().max(200)).refine((o) => Object.keys(o).length <= 30, "At most 30 specs"),
     accessories: z.array(z.string().trim().min(1).max(80)).max(30),
     hourlyRate: positivePaisa.nullable(),
@@ -91,7 +91,8 @@ export function publicationIssues(l: PublicationFacts): { field: string; message
   const t = l.titleEn.trim().length;
   if (t < LISTING_LIMITS.titleMin || t > LISTING_LIMITS.titleMax) out.push({ field: "titleEn", message: `Title must be ${LISTING_LIMITS.titleMin}–${LISTING_LIMITS.titleMax} characters` });
   const d = l.description.trim().length;
-  if (d < LISTING_LIMITS.descMin || d > LISTING_LIMITS.descMax) out.push({ field: "description", message: `Description must be ${LISTING_LIMITS.descMin}–${LISTING_LIMITS.descMax} characters` });
+  if (d < LISTING_LIMITS.descMin) out.push({ field: "description", message: `Description needs at least ${LISTING_LIMITS.descMin} characters (now ${d})` });
+  else if (d > LISTING_LIMITS.descMax) out.push({ field: "description", message: `Description can be at most ${LISTING_LIMITS.descMax} characters` });
   if (!l.categoryId) out.push({ field: "categoryId", message: "Choose a category" });
   if (!(l.hourlyRate && l.hourlyRate > 0) && !(l.dailyRate && l.dailyRate > 0)) out.push({ field: "rates", message: "Set an hourly or daily rate" });
   if (l.deposit < 0) out.push({ field: "deposit", message: "Deposit cannot be negative" });

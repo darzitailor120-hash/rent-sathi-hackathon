@@ -3,13 +3,16 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Search, SearchX } from "lucide-react";
+import { Badge, DataTable, EmptyState, Panel, Segmented, statusTone, type Column } from "@/components/workspace/kit";
+import { Thumb } from "@/components/workspace/thumb";
 import { useI18n } from "@/components/i18n-provider";
-import { OrderRow, type Order } from "@/components/workspace/order-row";
+import type { Order } from "@/components/workspace/order-row";
 import { WorkspaceHead } from "@/components/workspace/workspace-heading";
 import { Alert, PageLoading } from "@/components/ui";
 import { api } from "@/lib/api";
-import { useOrg } from "@/lib/owner";
-import { bucketOf, byUrgency, dayLabel, dueOf, pkDayOf, useOpenOrders, type Bucket } from "@/lib/tasks";
+import { money, useOrg } from "@/lib/owner";
+import { bucketOf, byUrgency, dueOf, isLate, useOpenOrders, when, type Bucket } from "@/lib/tasks";
+import type { MessageKey } from "@/i18n/messages";
 
 const TABS: Bucket[] = ["now", "upcoming", "out", "waiting", "past"];
 
@@ -42,20 +45,25 @@ function Orders() {
   const tab = asked && TABS.includes(asked) && !needle ? asked : TABS.find((k) => groups[k].length) ?? "now";
   const list = needle ? found : tab === "past" ? groups.past : [...groups[tab]].sort(byUrgency);
   const loading = open.isPending || past.isPending;
-  const days: [string, Order[]][] = [];
-  for (const o of list) {
-    const day = pkDayOf(dueOf(o));
-    if (days.at(-1)?.[0] === day) days.at(-1)![1].push(o);
-    else days.push([day, [o]]);
-  }
+
+  const cols: Column<Order>[] = [
+    { key: "item", header: t("ord.items"), sort: (o) => o.title, cell: (o) => (
+      <span className="flex items-center gap-3">
+        <Thumb photos={o.photos.slice(0, 1)} className="size-11 rounded-xl" />
+        <span className="min-w-0"><span className="block max-w-64 truncate font-semibold" dir="auto">{o.title}</span><span className="block text-xs text-muted"><bdi>{o.reference}</bdi></span></span>
+      </span>
+    ) },
+    { key: "renter", header: t("ord.renter"), sort: (o) => o.renter, cell: (o) => <span className="block max-w-40 truncate font-medium" dir="auto">{o.renter}</span> },
+    { key: "when", header: t("ord.when"), hideBelow: "md", sort: (o) => dueOf(o), cell: (o) => <span className={isLate(o) ? "font-semibold text-danger" : "text-muted"}>{when(dueOf(o), t)}</span> },
+    { key: "status", header: t("ord.status"), cell: (o) => (
+      <span className="flex items-center gap-1.5"><Badge dot tone={statusTone(o.status)}>{t(`ov.bst.${o.status}` as MessageKey)}</Badge>{isLate(o) && <Badge tone="red">{t("td.late")}</Badge>}</span>
+    ) },
+    { key: "total", header: t("ord.total"), align: "end", sort: (o) => o.total, cell: (o) => <span className="font-semibold tabular-nums"><bdi>{money(o.total)}</bdi></span> },
+  ];
 
   return (
-    <div className="rs-page">
-      <WorkspaceHead title={t("ord.title")}>
-        <label className="rs-search">
-          <Search size={18} aria-hidden /><span className="sr-only">{t("ord.search")}</span>
-          <input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("ord.search")} />
-        </label>
+    <div className="rs-page space-y-6">
+      <WorkspaceHead title={t("ord.title")} intro={t("ord.subtitle")}>
         {org.branches.length > 1 && (
           <select aria-label={t("ord.branch")} className="rs-select" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
             <option value="">{t("cal.allBranches")}</option>
@@ -64,24 +72,25 @@ function Orders() {
         )}
       </WorkspaceHead>
 
-      {!needle && (
-        <div role="group" aria-label={t("ord.status")} className="rs-linetabs">
-          {TABS.map((k) => (
-            <button key={k} type="button" aria-pressed={tab === k} onClick={() => router.replace(`/owner/orders?tab=${k}`, { scroll: false })}>
-              {t(`td.tab.${k}`)}<span className="rs-count">{groups[k].length}</span>
-            </button>
-          ))}
-        </div>
-      )}
       {(open.isError || past.isError) && <Alert tone="error">{(open.error ?? past.error)!.message}</Alert>}
-      {loading && <PageLoading label={t("common.loading")} />}
-      {!loading && !list.length && <div className="rs-quiet mt-6"><SearchX size={26} strokeWidth={1.7} aria-hidden /><p>{t(needle ? "ord.none" : "td.noneHere")}</p></div>}
-      {!loading && days.map(([day, rows], i) => (
-        <section key={`${day}-${i}`} className="mt-7">
-          <h2 className="mb-1 text-sm font-bold text-muted">{dayLabel(day, t)}</h2>
-          <ul className="rs-order-list">{rows.map((o) => <OrderRow key={o.id} order={o} />)}</ul>
-        </section>
-      ))}
+
+      <Panel bodyClassName="">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
+          {needle ? <p className="text-sm font-semibold text-muted">{list.length} · {t("ord.all")}</p> : (
+            <Segmented label={t("ord.status")} value={tab} onChange={(k) => router.replace(`/owner/orders?tab=${k}`, { scroll: false })}
+              items={TABS.map((k) => ({ key: k, label: t(`td.tab.${k}`), count: groups[k].length }))} />
+          )}
+          <label className="relative flex min-w-0 flex-1 basis-56 items-center sm:max-w-xs">
+            <Search size={16} className="pointer-events-none absolute start-3 text-muted" aria-hidden />
+            <span className="sr-only">{t("ord.search")}</span>
+            <input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("ord.search")}
+              className="h-10 w-full rounded-xl border border-line bg-canvas ps-9 pe-3 text-sm outline-none placeholder:text-muted focus:border-primary focus:bg-surface focus:ring-4 focus:ring-primary/10" />
+          </label>
+        </div>
+        <DataTable label={t("ord.title")} rows={list} loading={loading} columns={cols} pageSize={15}
+          onRowClick={(o) => router.push(`/owner/orders/${o.id}`)}
+          empty={<EmptyState icon={SearchX} title={t(needle ? "ord.none" : "td.noneHere")} />} />
+      </Panel>
     </div>
   );
 }

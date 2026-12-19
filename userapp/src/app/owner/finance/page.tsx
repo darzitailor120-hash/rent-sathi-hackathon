@@ -1,12 +1,13 @@
 "use client";
-import { Download } from "lucide-react";
+import { ArrowDownLeft, Banknote, Download, Landmark, Receipt, Wallet } from "lucide-react";
 import { useState } from "react";
-import { dailyEarnings, EarningsChart } from "@/components/workspace/earnings";
+import { dailyEarnings, EarningsArea } from "@/components/workspace/earnings";
+import { Badge, DataTable, EmptyState, Panel, statusTone, StatCard, type Column } from "@/components/workspace/kit";
 import { WorkspaceHead } from "@/components/workspace/workspace-heading";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useI18n } from "@/components/i18n-provider";
-import { Alert, Button, Card, Field, PageLoading } from "@/components/ui";
+import { Alert, Button, Field, PageLoading } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmt, money, pkTime, useOrg } from "@/lib/owner";
 import { addDays, downloadCsv, pkEndExclusive, pkStart, pkToday, scopeQuery, type Payouts, type Statement } from "@/lib/ops";
@@ -48,9 +49,20 @@ function Finance() {
     }
   };
 
+  type Line = Statement["lines"][number] & { id: string };
+  const lines: Line[] = (s.data?.lines ?? []).map((l, i) => ({ ...l, id: String(i) }));
+  const cols: Column<Line>[] = [
+    { key: "desc", header: t("fin.desc"), cell: (l) => <span className="block max-w-80 truncate font-semibold" title={l.description}>{l.description}</span> },
+    { key: "type", header: t("fin.type"), hideBelow: "md", cell: (l) => <Badge tone={l.amount < 0 ? "red" : l.type === "PAYOUT" ? "blue" : "green"}>{t(`fin.line.${l.type}` as MessageKey)}</Badge> },
+    { key: "ref", header: t("ord.ref"), hideBelow: "lg", cell: (l) => l.bookingId ? <Link href={`/owner/orders/${l.bookingId}`} onClick={(e) => e.stopPropagation()} className="font-semibold text-primary hover:underline"><bdi>{l.reference}</bdi></Link> : <span className="text-muted">—</span> },
+    { key: "at", header: t("fin.date"), sort: (l) => l.at, cell: (l) => <span className="text-muted">{pkTime(l.at)}</span> },
+    { key: "amount", header: t("fin.amount"), align: "end", sort: (l) => l.amount, cell: (l) => <bdi className={`font-semibold tabular-nums ${l.amount < 0 ? "text-danger" : ""}`}>{money(l.amount)}</bdi> },
+  ];
+  const tot = s.data?.totals;
+
   return (
     <div className="rs-page space-y-6">
-      <WorkspaceHead title={t("nav.money")}>
+      <WorkspaceHead title={t("nav.money")} intro={t("fin.subtitle")}>
         {org.branches.length > 1 && (
           <select aria-label={t("ov.branch")} className="rs-select" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
             <option value="">{t("ov.allBranches")}</option>
@@ -60,86 +72,78 @@ function Finance() {
         <Button disabled={!query} onClick={csv}><Download size={16} aria-hidden />{t("fin.csv")}</Button>
       </WorkspaceHead>
 
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div role="group" aria-label={t("ov.period")} className="rs-strip">
-          {PRESETS.map(([k, start]) => <button key={k} type="button" className="rs-chip" aria-pressed={from === start(today) && to === today} onClick={() => { setFrom(start(today)); setTo(today); }}>{t(k)}</button>)}
+      <Panel bodyClassName="flex flex-wrap items-end justify-between gap-4 p-4 sm:p-5">
+        <div role="group" aria-label={t("ov.period")} className="inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-canvas p-1 ring-1 ring-line">
+          {PRESETS.map(([k, start]) => {
+            const on = from === start(today) && to === today;
+            return <button key={k} type="button" aria-pressed={on} onClick={() => { setFrom(start(today)); setTo(today); }}
+              className={`inline-flex min-h-9 items-center rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap transition-colors ${on ? "bg-surface text-ink shadow-card" : "text-muted hover:text-ink"}`}>{t(k)}</button>;
+          })}
         </div>
         <div className="grid w-full grid-cols-2 gap-3 sm:w-auto">
           <Field type="date" name="from" label={t("fin.from")} value={from} max={today} onChange={(e) => setFrom(e.target.value)} />
           <Field type="date" name="to" label={t("fin.to")} value={to} max={today} onChange={(e) => setTo(e.target.value)} />
         </div>
-      </div>
+      </Panel>
       {!valid && <Alert tone="error">{from > to ? t("fin.badRange") : t("fin.tooLong")}</Alert>}
       {err && <Alert tone="error">{err}</Alert>}
       {s.isError && <Alert tone="error">{s.error.message}</Alert>}
-      {s.isPending && !!query && <PageLoading label={t("common.loading")} />}
 
-      {s.data && (
-        <>
-          <section aria-label={t("fin.totals")} className="grid gap-x-12 gap-y-8 border-t border-line pt-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
-            <div className="min-w-0">
-              <p className="text-muted">{t("fin.t.earnings")}</p>
-              <p className="mt-1 mb-8 font-heading text-5xl font-extrabold tracking-tight tabular-nums"><bdi>{money(s.data.totals.earnings)}</bdi></p>
-              <EarningsChart days={dailyEarnings(s.data.lines, from, to)} height={200} />
-            </div>
-            <dl className="rs-facts">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <StatCard icon={Wallet} label={t("fin.t.earnings")} value={tot ? <bdi>{money(tot.earnings)}</bdi> : "—"} hint={t("ov.earningsHint").split(".")[0]} />
+        <StatCard icon={Receipt} tone="blue" label={t("fin.t.rental")} value={tot ? <bdi>{money(tot.rental)}</bdi> : "—"} hint={s.data ? `${s.data.lines.length} · ${t("fin.desc")}` : undefined} />
+        <StatCard icon={ArrowDownLeft} tone="red" label={t("fin.t.refunds")} value={tot ? <bdi>{money(tot.refunds)}</bdi> : "—"} />
+        <StatCard icon={Banknote} tone="amber" label={isOwner ? t("ov.pending") : t("fin.t.payouts")} value={isOwner ? (payouts.data ? <bdi>{money(payouts.data.pending)}</bdi> : "—") : tot ? <bdi>{money(tot.payouts)}</bdi> : "—"} />
+      </div>
+
+      <div className="grid items-start gap-6 xl:grid-cols-3">
+        <Panel className="xl:col-span-2" id="chart" title={t("td.chart")} description={`${from} – ${to}`}>
+          {s.data ? <EarningsArea days={dailyEarnings(s.data.lines, from, to)} height={280} /> : s.isPending && !!query ? <span className="block h-[280px] animate-pulse rounded-xl bg-canvas" /> : null}
+        </Panel>
+        <Panel id="totals" title={t("fin.totals")} bodyClassName="px-5 py-2">
+          {s.data ? (
+            <dl className="divide-y divide-line text-sm">
               {TOTALS.filter((k) => s.data.totals[k] !== 0 || k === "rental").map((k) => (
-                <div key={k}><dt>{t(`fin.t.${k}` as MessageKey)}</dt><dd className="tabular-nums"><bdi>{money(s.data.totals[k])}</bdi></dd></div>
+                <div key={k} className="flex items-center justify-between gap-3 py-3"><dt className="text-muted">{t(`fin.t.${k}` as MessageKey)}</dt><dd className={`font-semibold tabular-nums ${s.data.totals[k] < 0 ? "text-danger" : ""}`}><bdi>{money(s.data.totals[k])}</bdi></dd></div>
               ))}
-              {isOwner && payouts.data && <div><dt>{t("ov.pending")}</dt><dd className="tabular-nums"><bdi>{money(payouts.data.pending)}</bdi></dd></div>}
+              <div className="flex items-center justify-between gap-3 py-3"><dt className="font-semibold">{t("fin.t.earnings")}</dt><dd className="font-heading text-lg font-extrabold tabular-nums"><bdi>{money(s.data.totals.earnings)}</bdi></dd></div>
             </dl>
-          </section>
+          ) : s.isPending && !!query ? <PageLoading label={t("common.loading")} /> : null}
+        </Panel>
+      </div>
 
-          <section className="rs-finance-ledger pt-4" aria-label={t("fin.desc")}>
-            <h2 className="rs-section-title">{t("fin.desc")} <span className="font-medium text-muted">({s.data.lines.length})</span></h2>
-            {s.data.lines.length === 0 ? <p className="mt-3 text-sm text-muted">{t("fin.none")}</p> : (
-              <ul className="divide-y divide-line border-y border-line">{s.data.lines.map((l, i) => (
-                <li key={i} className="flex items-start justify-between gap-4 py-3.5">
-                  <div className="min-w-0">
-                    <p className="font-semibold wrap-anywhere">{l.description}</p>
-                    <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted">
-                      <span>{t(`fin.line.${l.type}` as MessageKey)}</span><span aria-hidden>·</span><span>{pkTime(l.at)}</span>
-                      {l.bookingId && <Link href={`/owner/orders/${l.bookingId}`} className="inline-flex min-h-6 items-center font-semibold text-primary underline"><bdi>{l.reference}</bdi></Link>}
-                    </p>
-                  </div>
-                  <bdi className={`shrink-0 font-bold tabular-nums ${l.amount < 0 ? "text-danger" : ""}`}>{money(l.amount)}</bdi>
+      <Panel id="ledger" title={<>{t("fin.desc")} <span className="font-medium text-muted">({lines.length})</span></>} bodyClassName="">
+        <DataTable label={t("fin.desc")} rows={lines} loading={s.isPending && !!query} columns={cols} pageSize={15}
+          search={(l) => `${l.description} ${l.reference ?? ""}`} empty={<EmptyState icon={Receipt} title={t("fin.none")} />} />
+      </Panel>
+
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        {isOwner && (
+          <Panel id="payouts" title={t("fin.payouts")} actions={<Landmark size={18} className="text-muted" aria-hidden />}>
+            {acct.data === null && <Alert tone="pending">{t("fin.noAccount")} <Link href="/owner/settings" className="underline">{t("nav.settings")}</Link></Alert>}
+            {payouts.data?.items.length === 0 && <EmptyState icon={Landmark} title={t("fin.noPayouts")} />}
+            <ul className="divide-y divide-line text-sm">
+              {payouts.data?.items.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                  <span><span className="block font-semibold">{fmt(t("fin.payoutLine"), { amount: money(p.amount), last4: p.accountLast4, n: p.bookings })}</span><span className="text-xs text-muted">{pkTime(p.createdAt)}</span></span>
+                  <Badge dot tone={statusTone(p.status)}>{t(`pst.${p.status}` as MessageKey)}</Badge>
                 </li>
-              ))}</ul>
-            )}
-          </section>
-
-        </>
-      )}
-
-      <div className="grid items-start gap-5 lg:grid-cols-2">
-      {isOwner && (
-        <Card className="space-y-3">
-          <h2 className="font-bold">{t("fin.payouts")}</h2>
-          {acct.data === null && <Alert tone="pending">{t("fin.noAccount")} <Link href="/owner/settings" className="underline">{t("nav.settings")}</Link></Alert>}
-          {payouts.data?.items.length === 0 && <p className="text-sm text-muted">{t("fin.noPayouts")}</p>}
-          <ul className="divide-y divide-line text-sm">
-            {payouts.data?.items.map((p) => (
-              <li key={p.id} className="flex flex-wrap justify-between gap-2 py-2">
-                <span>{pkTime(p.createdAt)} · {fmt(t("fin.payoutLine"), { amount: money(p.amount), last4: p.accountLast4, n: p.bookings })}</span>
-                <span className="text-muted">{t(`pst.${p.status}` as MessageKey)}</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-          {!!s.data?.deposits.length && (
-            <Card>
-              <h2 className="mb-2 font-bold">{t("fin.deposits")}</h2>
-              <ul className="divide-y divide-line text-sm">
-                {s.data.deposits.map((d, i) => (
-                  <li key={i} className="flex justify-between gap-3 py-2">
-                    <span>{pkTime(d.at)} · <span dir="ltr">{d.reference}</span> · {t(`fin.dep.${d.type}` as MessageKey)}</span>
-                    <span dir="ltr">{money(d.amount)}</span>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
+              ))}
+            </ul>
+          </Panel>
+        )}
+        {!!s.data?.deposits.length && (
+          <Panel id="deposits" title={t("fin.deposits")} bodyClassName="px-5 py-2">
+            <ul className="divide-y divide-line text-sm">
+              {s.data.deposits.map((d, i) => (
+                <li key={i} className="flex items-center justify-between gap-3 py-3">
+                  <span><span className="block font-semibold">{t(`fin.dep.${d.type}` as MessageKey)}</span><span className="text-xs text-muted">{pkTime(d.at)} · <span dir="ltr">{d.reference}</span></span></span>
+                  <span className="font-semibold tabular-nums" dir="ltr">{money(d.amount)}</span>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )}
       </div>
     </div>
   );

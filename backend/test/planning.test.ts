@@ -192,7 +192,7 @@ describe("compare and listing availability", () => {
 });
 
 describe("assistant", () => {
-  it("U02: Roman Urdu request, one question at a time, only items within the agreed budget", async () => {
+  it("U02: Roman Urdu request, immediate results without time or deposit answers, only items within the agreed budget", async () => {
     const owner = await approvedOwner();
     const admin = await adminClient();
     const word = `lumo${uid()}`;
@@ -203,11 +203,12 @@ describe("assistant", () => {
 
     const r1 = await c.post("/recommendations", { messages: [first] });
     expect(r1.status).toBe(200);
-    expect(r1.body).toMatchObject({ ask: "time", results: [], matcher: "keyword" });
+    expect(r1.body).toMatchObject({ ask: null, matcher: "keyword" });
+    expect(r1.body.results[0]).toMatchObject({ id: cheap.id, facts: { freeUnits: null } });
     expect(r1.body.filters).toMatchObject({ city: "bahawalpur", durationMinutes: 240, budget: 300_000 });
 
     const r2 = await c.post("/recommendations", { messages: [first, "shaam 6 baje"] });
-    expect(r2.body.ask).toBe("deposit");
+    expect(r2.body.ask).toBeNull();
 
     const r3 = await c.post("/recommendations", { messages: [first, "shaam 6 baje"], answers: { depositIncluded: false } });
     expect(r3.body.ask).toBeNull();
@@ -227,7 +228,7 @@ describe("assistant", () => {
     expect(JSON.stringify(ev.filters)).not.toContain("Bahawalpur mein"); // no message text stored
   });
 
-  it("asks what is needed first, honours skipped questions and excludes booked-out items", async () => {
+  it("asks what is needed first, defaults to a day without prompting and excludes booked-out items", async () => {
     const c = client();
     expect((await c.post("/recommendations", { messages: ["kal chahiye"] })).body.ask).toBe("item");
 
@@ -235,7 +236,7 @@ describe("assistant", () => {
     const admin = await adminClient();
     const word = `vexo${uid()}`;
     const l = await publishedListing(owner, admin, { titleEn: `${word} generator` });
-    const skipped = await c.post("/recommendations", { messages: [`${word} chahiye`], answers: { skip: ["day", "time", "duration"] } });
+    const skipped = await c.post("/recommendations", { messages: [`${word} chahiye`] });
     expect(skipped.body.ask).toBeNull();
     expect(skipped.body.filters.assumedDuration).toBe(true);
     expect(skipped.body.results[0]).toMatchObject({ id: l.id, facts: { freeUnits: null } });
@@ -258,6 +259,34 @@ describe("assistant", () => {
     const item = await publishedListing(owner, admin, { titleEn: `Epson HD ${noun}` });
     const r = await client().post("/recommendations", { messages: [noun], answers: { skip: ["day", "time", "duration"] } });
     expect(r.body.results.map((x: { id: string }) => x.id)).toEqual([item.id, stand.id]);
+    const one = await client().post("/recommendations", {
+      messages: [`${noun} tomorrow at 10 am for 4 hours`, "I just need one, one out of these"],
+      previousIds: [stand.id, item.id],
+    });
+    expect(one.body.results.map((x: { id: string }) => x.id)).toEqual([item.id]);
+    expect(one.body.packages).toEqual([]);
+    const accessoryOnly = await client().post("/recommendations", {
+      messages: [noun, "pick one of these"], previousIds: [stand.id],
+    });
+    expect(accessoryOnly.body).toMatchObject({ results: [], packages: [], unmet: ["match"] });
+    expect(one.body.filters.durationMinutes).toBe(240);
+    expect(one.body.filters.start).toBe(pkStart(new Date(), 1, 10).toISOString());
+    expect((await prisma.recommendationEvent.findUniqueOrThrow({ where: { id: one.body.eventId } })).resultIds).toEqual([item.id]);
+  });
+
+  it("limits each requested city separately and excludes other cities", async () => {
+    const admin = await adminClient();
+    const noun = `optic${uid()}`;
+    for (const [city, count] of [["Karachi", 3], ["Bahawalpur", 1], ["Lahore", 1]] as const) {
+      const owner = await approvedOwner();
+      await prisma.branch.update({ where: { id: owner.branch.id }, data: { city } });
+      for (let i = 0; i < count; i++) await publishedListing(owner, admin, { titleEn: `${noun} model ${i}` });
+    }
+    const r = await client().post("/recommendations", {
+      messages: [`Two ${noun} from Karachi and two ${noun} from Bahawalpur`], city: "lahore",
+    });
+    expect(r.body.results.map((x: { facts: { city: string } }) => x.facts.city)).toEqual(["Karachi", "Karachi", "Bahawalpur"]);
+    expect(r.body.packages).toEqual([]);
   });
 
   it("U16: works with no hosted AI or maps, and labels the matcher honestly", async () => {

@@ -7,6 +7,7 @@ import { Boxes, CircleAlert, LayoutGrid, Rows3 } from "lucide-react";
 import { useI18n } from "@/components/i18n-provider";
 import { CreateSheet, ListingsHead } from "@/components/workspace/listings-head";
 import { StatusBadge } from "@/components/workspace/status-badge";
+import { DataTable, EmptyState, Panel, Segmented, type Column } from "@/components/workspace/kit";
 import { Thumb } from "@/components/workspace/thumb";
 import { Alert, Button, PageLoading } from "@/components/ui";
 import { SwitchControl } from "@/components/ui/controls";
@@ -57,6 +58,19 @@ function Inventory() {
     <SwitchControl className="relative z-10" checked={l.status === "PUBLISHED"} disabled={toggle.isPending} aria-label={fmt(t("inv.toggle"), { item: l.titleEn })} onCheckedChange={() => toggle.mutate(l)} />
   );
 
+  const cols: Column<Row>[] = [
+    { key: "item", header: t("inv.tab"), sort: (l) => l.titleEn, cell: (l) => (
+      <span className="flex items-center gap-3">
+        <Thumb photos={photo(l)} className="size-12 rounded-xl" />
+        <span className="min-w-0"><span className="block max-w-72 truncate font-semibold">{l.titleEn}</span><span className="block max-w-72 truncate text-xs text-muted">{l.category && `${l.category.nameEn} · `}{l.branch.name}</span></span>
+      </span>
+    ) },
+    { key: "price", header: t("fin.amount"), sort: (l) => l.dailyRate ?? l.hourlyRate ?? 0, cell: (l) => <span className="font-semibold">{price(l)}</span> },
+    { key: "units", header: t("inv.units"), hideBelow: "md", sort: (l) => l._count.units, cell: (l) => <span className="tabular-nums text-muted">{l._count.units}</span> },
+    { key: "status", header: t("common.status"), cell: (l) => <span className="flex flex-wrap items-center gap-x-3 gap-y-1"><StatusBadge status={l.status} />{gap(l)}</span> },
+    { key: "live", header: "", align: "end", cell: (l) => <span onClick={(e) => e.stopPropagation()}>{live(l)}</span> },
+  ];
+
   return (
     <div className="rs-page">
       <ListingsHead text={text} onText={setText} create={
@@ -67,51 +81,36 @@ function Inventory() {
       } />
       {org.approvalStatus !== "APPROVED" && <div className="mb-5"><Alert tone="pending">{t("inv.notApproved")} <Link href="/owner/start" className="underline">{t("nav.profile")}</Link></Alert></div>}
 
-      <div className="mb-5 flex items-center justify-between gap-4">
-        <div role="group" aria-label={t("common.status")} className="rs-strip min-w-0">
-          {["", ...STATUSES].map((s) => {
-            const n = s ? all.filter((l) => l.status === s).length : all.length;
-            return (!s || n > 0) && <button key={s} type="button" className="rs-chip" aria-pressed={status === s} onClick={() => setStatus(s)}>{t(s ? (`st.${s}` as MessageKey) : "ord.all")} <span className="tabular-nums opacity-80">{n}</span></button>;
-          })}
+      {(list.isError || toggle.isError) && <div className="mb-5"><Alert tone="error">{(list.error ?? toggle.error)!.message} <Button variant="ghost" onClick={() => list.refetch()}>{t("common.retry")}</Button></Alert></div>}
+
+      <Panel bodyClassName="">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
+          <Segmented label={t("common.status")} value={status} onChange={setStatus}
+            items={["", ...STATUSES].filter((s) => !s || all.some((l) => l.status === s)).map((s) => ({ key: s, label: t(s ? (`st.${s}` as MessageKey) : "ord.all"), count: s ? all.filter((l) => l.status === s).length : all.length }))} />
+          <Button variant="ghost" size="icon" className="hidden sm:inline-flex" aria-label={t(grid ? "inv.asTable" : "inv.asGrid")} title={t(grid ? "inv.asTable" : "inv.asGrid")} onClick={() => setGrid(!grid)}>{grid ? <Rows3 size={18} aria-hidden /> : <LayoutGrid size={18} aria-hidden />}</Button>
         </div>
-        <Button variant="ghost" size="icon" className="hidden sm:inline-flex" aria-label={t(grid ? "inv.asTable" : "inv.asGrid")} title={t(grid ? "inv.asTable" : "inv.asGrid")} onClick={() => setGrid(!grid)}>{grid ? <Rows3 size={18} aria-hidden /> : <LayoutGrid size={18} aria-hidden />}</Button>
-      </div>
 
-      {(list.isError || toggle.isError) && <Alert tone="error">{(list.error ?? toggle.error)!.message} <Button variant="ghost" onClick={() => list.refetch()}>{t("common.retry")}</Button></Alert>}
-      {list.isPending && <PageLoading label={t("common.loading")} />}
-      {list.isSuccess && !rows.length && <div className="rs-quiet"><Boxes size={26} strokeWidth={1.7} aria-hidden /><p>{t(all.length ? "inv.noMatch" : "inv.empty")}</p></div>}
-
-      {!!rows.length && (grid ? (
-        <ul className="rs-cards gap-y-8!">
-          {rows.map((l) => (
-            <li key={l.id} className="group relative">
-              <Thumb photos={photo(l)} className="aspect-[4/3] w-full rounded-2xl" />
-              <div className="mt-3 flex items-start justify-between gap-3">
-                <Link href={`/owner/inventory/${l.id}`} className="font-bold after:absolute after:inset-0 group-hover:underline">{l.titleEn}</Link>{live(l)}
-              </div>
-              <p className="text-sm text-muted">{l.branch.name} · {fmt(t("inv.unitsN"), { n: l._count.units })}</p>
-              <p className="mt-1 font-bold">{price(l)}</p>
-              <div className="mt-1.5 flex flex-wrap gap-x-4"><StatusBadge status={l.status} />{gap(l)}</div>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <ul className="rs-stock">
-          {rows.map((l) => (
-            <li key={l.id} className="group">
-              <Thumb photos={photo(l)} className="size-16" />
-              <div className="min-w-0">
-                <Link href={`/owner/inventory/${l.id}`} className="font-semibold wrap-anywhere after:absolute after:inset-0 group-hover:underline">{l.titleEn}</Link>
-                <p className="text-sm text-muted">{l.category && `${l.category.nameEn} · `}{l.branch.name}</p>
-              </div>
-              <p className="rs-stock-price font-bold">{price(l)}</p>
-              <p className="rs-stock-units text-sm">{fmt(t("inv.unitsN"), { n: l._count.units })}</p>
-              <div className="rs-stock-state flex flex-wrap items-center gap-x-4 gap-y-1"><StatusBadge status={l.status} />{gap(l)}</div>
-              <div className="rs-stock-switch">{live(l)}</div>
-            </li>
-          ))}
-        </ul>
-      ))}
+        {grid && !!rows.length ? (
+          <ul className="rs-cards gap-y-8! p-5">
+            {rows.map((l) => (
+              <li key={l.id} className="group relative">
+                <Thumb photos={photo(l)} className="aspect-[4/3] w-full rounded-2xl" />
+                <div className="mt-3 flex items-start justify-between gap-3">
+                  <Link href={`/owner/inventory/${l.id}`} className="font-bold after:absolute after:inset-0 group-hover:underline">{l.titleEn}</Link>{live(l)}
+                </div>
+                <p className="text-sm text-muted">{l.branch.name} · {fmt(t("inv.unitsN"), { n: l._count.units })}</p>
+                <p className="mt-1 font-bold">{price(l)}</p>
+                <div className="mt-1.5 flex flex-wrap gap-x-4"><StatusBadge status={l.status} />{gap(l)}</div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <DataTable label={t("nav.listings")} rows={rows} loading={list.isPending} columns={cols} pageSize={15}
+            onRowClick={(l) => router.push(`/owner/inventory/${l.id}`)}
+            empty={<EmptyState icon={Boxes} title={t(all.length ? "inv.noMatch" : "inv.empty")} />} />
+        )}
+        {grid && list.isSuccess && !rows.length && <EmptyState icon={Boxes} title={t(all.length ? "inv.noMatch" : "inv.empty")} />}
+      </Panel>
     </div>
   );
 }

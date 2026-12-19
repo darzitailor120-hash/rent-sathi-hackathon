@@ -176,8 +176,8 @@ catalog.get("/listings/:slug", async (req, res) => {
 });
 
 /**
- * Listing photos. Published listings' photos are public; draft photos only to members of the
- * owning organization. Verification documents are never served from here.
+ * Listing photos. Unpublished photos are private to the owning organization and platform admins.
+ * Verification documents are never served from here.
  */
 catalog.get("/media/listing-photos/:file", async (req, res) => {
   const key = `listing-photos/${String(req.params.file)}`;
@@ -187,7 +187,7 @@ catalog.get("/media/listing-photos/:file", async (req, res) => {
   });
   if (!m) throw new AppError("NOT_FOUND", "Not found");
   const isPublic = m.listing.status === "PUBLISHED";
-  if (!isPublic) {
+  if (!isPublic && !req.user?.platformRoles.includes("ADMIN")) {
     const member = req.user && (await prisma.membership.findUnique({ where: { userId_organizationId: { userId: req.user.id, organizationId: m.listing.organizationId } } }));
     if (!member) throw new AppError("NOT_FOUND", "Not found");
   }

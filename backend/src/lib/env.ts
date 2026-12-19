@@ -23,6 +23,7 @@ const envSchema = z.object({
   // Only for a second web origin. The owner and admin workspace is part of the user app.
   DASHBOARD_ORIGIN: z.string().url().optional(),
   SESSION_SECRET: z.string().min(16),
+  GEMINI_API_KEY: z.string().min(1).optional(),
   UPLOAD_DIR: z.string().default("./backend/uploads"),
   MAIL_DIR: z.string().default("./backend/.data/mail"),
   MAIL_FROM: z.string().default("RentSathi <no-reply@rentsathi.local>"),

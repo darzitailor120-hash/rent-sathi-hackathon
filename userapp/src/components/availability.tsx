@@ -1,6 +1,6 @@
 "use client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { CircleCheck, Scale } from "lucide-react";
+import { Scale } from "lucide-react";
 import { useDebounced } from "@/lib/use-debounced";
 import { api } from "@/lib/api";
 import { fmt, money, pkDateTime } from "@/lib/format";
@@ -36,16 +36,17 @@ export function AvailabilityCheck({ value, onChange, live, byDay }: { value: Win
   return (
     <div className="space-y-4">
       <WindowPicker value={value} onChange={onChange} byDay={byDay} />
-      <p className="text-sm text-muted">{t("when.returns")}: <strong className="font-semibold text-ink">{pkDateTime(end, locale)}</strong></p>
+      <p className="flex items-center justify-between gap-3 rounded-xl bg-canvas px-3.5 py-2.5 text-sm text-muted">{t("when.returns")} <strong className="font-semibold text-ink">{pkDateTime(end, locale)}</strong></p>
       {live.isError && <Alert tone="error">{t("search.error")} <Button variant="ghost" onClick={() => live.refetch()}>{t("common.retry")}</Button></Alert>}
       {!d && live.isPending && <p role="status" className="h-32 rounded-2xl bg-canvas p-4 text-sm text-muted motion-safe:animate-pulse">{t("common.loading")}</p>}
       {d && !live.isError && (
-        <div aria-live="polite" aria-busy={live.updating} className={`space-y-3 border-t border-line pt-4 text-sm ${live.updating ? "[&_bdi]:text-muted" : ""}`}>
+        <div aria-live="polite" aria-busy={live.updating} className={`space-y-3 text-sm ${live.updating ? "[&_bdi]:text-muted" : ""}`}>
           {d.freeUnits === 0 ? <Alert tone="pending">{t("when.none")}</Alert> : (
             <>
-              <p className="flex items-center gap-2 font-semibold text-success"><CircleCheck size={17} aria-hidden />{fmt(t("when.freeShort"), { n: d.freeUnits })}</p>
+              {/* Free units show as a badge beside the price in the card header. */}
+              <p className="sr-only">{fmt(t("when.freeShort"), { n: d.freeUnits })}</p>
               {d.quote && (
-                <dl className="space-y-2">
+                <dl className="space-y-2.5 rounded-2xl border border-line bg-canvas p-4">
                   <Row label={`${t("price.rent")} (${t(methodKey(d.quote.method))})`} value={money(d.quote.rent)} />
                   <Row label={t("price.deposit")} value={money(d.quote.deposit)} />
                   <Row strong label={t("price.totalDue")} value={money(d.quote.rent + d.quote.deposit)} />

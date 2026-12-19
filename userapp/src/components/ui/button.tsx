@@ -1,7 +1,7 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { LoaderCircle } from "lucide-react";
-import type { ComponentProps } from "react";
+import { Children, isValidElement, type ComponentProps } from "react";
 import { cn } from "@/lib/cn";
 
 export const buttonStyles = cva(
@@ -24,15 +24,30 @@ export const buttonStyles = cva(
   },
 );
 
-type ButtonProps = ComponentProps<"button"> & VariantProps<typeof buttonStyles> & { asChild?: boolean };
+type ButtonProps = ComponentProps<"button"> & VariantProps<typeof buttonStyles> & {
+  asChild?: boolean;
+  /** While true: a spinner replaces the button's own icon, it is disabled and says it is busy. */
+  loading?: boolean;
+};
 
-export function Button({ asChild, className, variant, size, type = "button", ...props }: ButtonProps) {
-  const Component = asChild ? Slot : "button";
-  return <Component {...(!asChild && { type })} className={cn(buttonStyles({ variant, size }), className)} {...props} />;
+export function Button({ asChild, className, variant, size, type = "button", loading = false, disabled, children, ...props }: ButtonProps) {
+  if (asChild) return <Slot className={cn(buttonStyles({ variant, size }), className)} {...props}>{children}</Slot>;
+  return (
+    <button type={type} className={cn(buttonStyles({ variant, size }), loading && "cursor-progress", className)}
+      disabled={disabled || loading} aria-busy={loading || undefined} {...props}>
+      {loading ? <><LoaderCircle size={17} aria-hidden className="shrink-0 motion-safe:animate-spin" />{withoutIcon(children)}</> : children}
+    </button>
+  );
 }
 
-export function LoadingButton({ loading, children, disabled, ...props }: Omit<ButtonProps, "asChild"> & { loading: boolean }) {
-  return <Button {...props} disabled={disabled || loading} aria-busy={loading}>
-    {loading && <LoaderCircle size={16} aria-hidden className="motion-safe:animate-spin" />}{children}
-  </Button>;
+/** Drops a leading icon so the spinner takes its place instead of sitting beside it. */
+function withoutIcon(children: React.ReactNode) {
+  const list = Children.toArray(children);
+  const first = list[0];
+  return isValidElement(first) && typeof first.type !== "string" && (first.props as { "aria-hidden"?: boolean })["aria-hidden"] ? list.slice(1) : list;
+}
+
+/** Kept for existing callers: the same as `<Button loading>`. */
+export function LoadingButton(props: Omit<ButtonProps, "asChild"> & { loading: boolean }) {
+  return <Button {...props} />;
 }

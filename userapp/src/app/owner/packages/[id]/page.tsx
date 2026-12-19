@@ -199,7 +199,7 @@ function Editor() {
             <p className="text-sm font-semibold">{t("ed.unsaved")}</p>
             <div className="flex gap-2">
               <Button variant="subtle" onClick={() => { fill(p); setDirty(false); }}>{t("ed.undo")}</Button>
-              <Button type="submit" disabled={save.isPending}>{save.isPending ? t("common.loading") : t("common.save")}</Button>
+              <Button type="submit" loading={save.isPending}>{t("common.save")}</Button>
             </div>
           </div>
         )}
@@ -234,10 +234,10 @@ function Editor() {
         {editable && (
           <div className="flex flex-wrap gap-2">
             {(p.status === "DRAFT" || p.status === "PAUSED") && (
-              <Button type="button" disabled={act.isPending || dirty} title={dirty ? t("pk.unsaved") : undefined} onClick={() => act.mutate("publish")}>{t("pk.publish")}</Button>
+              <Button type="button" disabled={act.isPending || dirty} loading={act.isPending && act.variables === "publish"} title={dirty ? t("pk.unsaved") : undefined} onClick={() => act.mutate("publish")}>{t("pk.publish")}</Button>
             )}
-            {p.status === "PUBLISHED" && <Button type="button" variant="ghost" disabled={act.isPending} onClick={() => act.mutate("pause")}>{t("pk.pause")}</Button>}
-            <Button type="button" variant="ghost" disabled={act.isPending} onClick={() => act.mutate("archive")}>{t("pk.archive")}</Button>
+            {p.status === "PUBLISHED" && <Button type="button" variant="ghost" disabled={act.isPending} loading={act.isPending && act.variables === "pause"} onClick={() => act.mutate("pause")}>{t("pk.pause")}</Button>}
+            <Button type="button" variant="ghost" disabled={act.isPending} loading={act.isPending && act.variables === "archive"} onClick={() => act.mutate("archive")}>{t("pk.archive")}</Button>
           </div>
         )}
         </aside>

@@ -11,3 +11,4 @@ allowBuilds:
   sharp: true
   unrs-resolver: true
   "@embedded-postgres/linux-x64": true
+  protobufjs: false # its install script only prints a version notice; @google/genai works without it

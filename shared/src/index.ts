@@ -1,3 +1,4 @@
+import "./zod-messages"; // first, so every schema below reports friendly messages
 export * from "./money";
 export * from "./roles";
 export * from "./errors";

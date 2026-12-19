@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { onTestFinished, beforeEach, describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { prisma } from "../src/lib/db";
 import { client, register, resetRateLimits } from "./helpers";
@@ -74,10 +74,31 @@ describe("listings", () => {
     expect((await client().get(`/listings/${draft.body.slug}`)).status).toBe(404);
   });
 
+  it("publishes directly when review is off, including edits and new photos", async () => {
+    const owner = await approvedOwner();
+    const admin = await adminClient();
+    const url = "/admin/settings/listings";
+    expect((await owner.c.patch(url, { approvalRequired: true })).status).toBe(403);
+    expect((await admin.c.patch(url, { approvalRequired: "false" })).status).toBe(422);
+    expect((await admin.c.patch(url, { approvalRequired: false })).body.approvalRequired).toBe(false);
+    const l = await publishedListing(owner, admin);
+    expect(l.submittedStatus).toBe("PUBLISHED");
+    const live = await prisma.listing.findUniqueOrThrow({ where: { id: l.id } });
+    expect(live.publishedAt).toBeTruthy();
+    expect((await owner.c.patch(`/owner/listings/${l.id}`, { titleEn: "Updated projector", version: live.version })).body.status).toBe("PUBLISHED");
+    const photo = await owner.c.agent.post(`/api/v1/owner/listings/${l.id}/media`).set("Origin", "http://localhost:3000").set("Content-Type", "image/jpeg").send(await jpeg());
+    expect(photo.body.status).toBe("PUBLISHED");
+    expect((await client().get(`/listings/${l.slug}`)).status).toBe(200);
+  });
+
   it("goes draft → in review → published, and a material edit sends it back to review", async () => {
     const owner = await approvedOwner();
     const admin = await adminClient();
+    const url = "/admin/settings/listings";
+    onTestFinished(async () => { await admin.c.patch(url, { approvalRequired: false }); });
+    expect((await admin.c.patch(url, { approvalRequired: true })).body.approvalRequired).toBe(true);
     const l = await publishedListing(owner, admin);
+    expect(l.submittedStatus).toBe("IN_REVIEW");
     const pub = await client().get(`/listings/${l.slug}`);
     expect(pub.status).toBe(200);
     expect(pub.body).toMatchObject({ unitCount: 1, dailyRate: 300000, deposit: 500000, saved: false });
@@ -91,6 +112,8 @@ describe("listings", () => {
     const v2 = (await prisma.listing.findUniqueOrThrow({ where: { id: l.id } })).version;
     expect((await owner.c.patch(`/owner/listings/${l.id}`, { titleEn: "Totally different projector", version: v2 })).body.status).toBe("IN_REVIEW");
     expect((await client().get(`/listings/${l.slug}`)).status).toBe(404);
+    await admin.c.patch(url, { approvalRequired: false });
+    expect((await owner.c.post(`/owner/listings/${l.id}/submit`)).body.status).toBe("PUBLISHED");
   });
 
   it("an unapproved supplier cannot submit a listing for publication", async () => {
@@ -149,6 +172,16 @@ describe("listings", () => {
 });
 
 describe("photos", () => {
+  it("accepts tiny listing photos and enforces the exact 2 MB limit", async () => {
+    const owner = await approvedOwner();
+    const draft = await owner.c.post("/owner/listings", { branchId: owner.branch.id, titleEn: "Small photo test" });
+    const path = `/owner/listings/${draft.body.id}/media`;
+    const tiny = await jpeg(1, 1);
+    expect((await upload(owner.c, path, tiny, "image/jpeg")).status).toBe(201);
+    expect((await upload(owner.c, path, Buffer.concat([await jpeg(32, 32)], 2_000_000), "image/jpeg")).status).toBe(201);
+    expect((await upload(owner.c, path, Buffer.concat([tiny], 2_000_001), "image/jpeg")).status).toBe(422);
+  });
+
   it("re-encodes uploads, strips metadata and rejects non-images", async () => {
     const owner = await approvedOwner();
     const d = await owner.c.post("/owner/listings", { branchId: owner.branch.id, titleEn: "Camera kit" });

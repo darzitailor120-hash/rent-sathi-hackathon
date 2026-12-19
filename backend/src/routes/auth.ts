@@ -38,7 +38,7 @@ async function consumeToken(token: string, purpose: TokenPurpose, tx: Prisma.Tra
 
 const resetLink = (t: string) => `${env.USERAPP_ORIGIN}/auth/reset?token=${t}`;
 
-auth.post("/auth/register", throttle("register", 10, 3600), async (req, res) => {
+auth.post("/auth/register", throttle("register", 10, 120), async (req, res) => {
   const input = registerSchema.parse(req.body);
   const passwordHash = await hashPassword(input.password);
   try {
@@ -55,14 +55,16 @@ auth.post("/auth/register", throttle("register", 10, 3600), async (req, res) => 
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
       clearSessionCookie(res);
       const field = String((e.meta?.target as string[] | undefined)?.[0] ?? "email");
-      throw new AppError("CONFLICT", "An account with these details already exists", { [field]: ["Already registered"] });
+      const what = field === "phone" ? "mobile number" : "email";
+      throw new AppError("CONFLICT", `An account with this ${what} already exists. Sign in instead, or use "Forgot password?" if you can't remember the password.`,
+        { [field]: [`This ${what} is already registered`] });
     }
     throw e;
   }
 });
 
 // Ten wrong passwords per 15 minutes, per address and per account.
-const loginLimit = failureLimit("login", 10, 900);
+const loginLimit = failureLimit("login", 10, 120);
 
 auth.post("/auth/login", async (req, res) => {
   const { email, password } = loginSchema.parse(req.body);
@@ -73,6 +75,8 @@ auth.post("/auth/login", async (req, res) => {
     await loginLimit.fail(req.ip, email);
     throw new AppError("UNAUTHENTICATED", "Email or password is incorrect");
   }
+  // Right password on a blocked account: say so plainly instead of "incorrect".
+  if (user.status === "SUSPENDED") throw new AppError("FORBIDDEN", "This account has been blocked by RentSathi. Contact support if you think this is a mistake.");
   // Rotate: revoke whatever session this browser had before.
   if (req.sessionId) await prisma.session.update({ where: { id: req.sessionId }, data: { revokedAt: new Date() } });
   await createSession(req, res, user.id);
@@ -87,7 +91,7 @@ auth.post("/auth/logout", async (req, res) => {
 });
 
 // Always the same response, whether or not the account exists.
-auth.post("/auth/recover", throttle("recover", 5, 3600), async (req, res) => {
+auth.post("/auth/recover", throttle("recover", 5, 120), async (req, res) => {
   const { email } = recoverSchema.parse(req.body);
   const user = await prisma.user.findUnique({ where: { email } });
   if (user && user.status !== "DELETED") {
@@ -97,7 +101,7 @@ auth.post("/auth/recover", throttle("recover", 5, 3600), async (req, res) => {
   res.json({ message: "If an account exists for that email, we have sent a reset link." });
 });
 
-auth.post("/auth/reset", throttle("reset", 10, 3600), async (req, res) => {
+auth.post("/auth/reset", throttle("reset", 10, 120), async (req, res) => {
   const { token, password } = resetPasswordSchema.parse(req.body);
   const passwordHash = await hashPassword(password);
   await prisma.$transaction(async (tx) => {

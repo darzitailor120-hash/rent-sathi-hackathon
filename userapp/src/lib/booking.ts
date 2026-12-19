@@ -1,10 +1,13 @@
-import { api, API_URL, ApiRequestError } from "./api";
+import { api, API_URL, send } from "./api";
 import type { MessageKey } from "@/i18n/messages";
+import type { OpeningHours } from "@rentsathi/shared";
 
 export type Slot = { id: string; startsAt: string; endsAt: string; remaining: number };
 export type Fulfillment = {
   selfPickup: boolean; delivery: boolean; deliveryFee: number; serviceRadiusKm: number; city: string; area: string;
   outboundSlots: Slot[]; returnSlots: Slot[];
+  /** The branch's weekly hours (Pakistan time) and closed dates; empty hours mean always open. */
+  openingHours?: OpeningHours; closed?: string[];
 };
 
 export type Money = { rent: number; discount: number; deliveryFee: number; collectionFee: number; deposit: number; total: number; totalDue: number; currency: string };
@@ -59,11 +62,8 @@ export const newKey = () => crypto.randomUUID();
 export const evidenceUrl = (id: string) => `${API_URL}/evidence/${id}`;
 
 /** Uploads a photo as the raw body; returns the evidence id. */
-export async function uploadEvidence(path: string, file: File) {
-  const res = await fetch(`${API_URL}${path}`, { method: "POST", credentials: "include", headers: { "content-type": file.type || "application/octet-stream" }, body: file });
-  const body = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiRequestError(res.status, body);
-  return body as { id: string };
+export function uploadEvidence(path: string, file: File) {
+  return send<{ id: string }>("POST", path, true, () => fetch(`${API_URL}${path}`, { method: "POST", credentials: "include", headers: { "content-type": file.type || "application/octet-stream" }, body: file }));
 }
 
 export const statusKey = (s: BookingStatus) => `bk.status.${s}` as MessageKey;

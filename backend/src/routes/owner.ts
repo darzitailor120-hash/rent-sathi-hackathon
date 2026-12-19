@@ -1,7 +1,8 @@
+import { listingApprovalRequired } from "../lib/listing-settings";
 import express, { Router } from "express";
 import { Prisma, type Listing } from "@prisma/client";
 import {
-  createListingSchema, onboardingSchema, publicationIssues, unitSchema, updateListingSchema,
+  PROFILE_AND_LISTING_PHOTO_MAX_BYTES, createListingSchema, onboardingSchema, publicationIssues, unitSchema, updateListingSchema,
   updateOrganizationSchema, updateUnitSchema,
 } from "@rentsathi/shared";
 import { prisma } from "../lib/db";
@@ -9,7 +10,7 @@ import { AppError } from "../lib/errors";
 import { requireAuth } from "../lib/session";
 import { assertOrgAccess, loadManagedListing, scopedBranchIds } from "../lib/authz";
 import { audit } from "../lib/audit";
-import { checkVerificationDoc, DOC_MAX_BYTES, PHOTO_MAX_BYTES, processPhoto } from "../lib/uploads";
+import { checkVerificationDoc, DOC_MAX_BYTES, processPhoto } from "../lib/uploads";
 import { deleteObject, newKey, putObject } from "../lib/storage";
 import { randomBytes } from "node:crypto";
 
@@ -123,7 +124,8 @@ owner.post("/owner/organizations/:id/submit", async (req, res) => {
 // ======================= Listings =======================
 
 async function listingView(l: Listing) {
-  const [media, units, category] = await Promise.all([
+  const [approvalRequired, media, units, category] = await Promise.all([
+    listingApprovalRequired(),
     prisma.listingMedia.findMany({ where: { listingId: l.id }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] }),
     prisma.unit.findMany({ where: { listingId: l.id }, orderBy: { assetTag: "asc" } }),
     l.categoryId ? prisma.category.findUnique({ where: { id: l.categoryId } }) : null,
@@ -136,6 +138,7 @@ async function listingView(l: Listing) {
     category,
     media: media.map((m) => ({ id: m.id, url: `/media/${m.objectKey}`, width: m.width, height: m.height, sortOrder: m.sortOrder })),
     units,
+    approvalRequired,
     publicationIssues: issues,
   };
 }
@@ -186,9 +189,12 @@ owner.post("/owner/listings", async (req, res) => {
   res.status(201).json(await listingView(listing));
 });
 
-owner.patch("/owner/listings/:id", async (req, res) => {
-  const current = await loadManagedListing(req.user!.id, String(req.params.id), rid(req));
-  const { version, ...data } = updateListingSchema.parse(req.body);
+/**
+ * Saves owner edits to a listing (optimistic: `version` must match). Shared by PATCH and by "submit",
+ * so a submit carrying unsaved edits is judged on what the owner sees, not on the last saved copy.
+ */
+async function applyListingEdits(req: express.Request<{ id: string }>, current: Listing, body: unknown): Promise<Listing> {
+  const { version, ...data } = updateListingSchema.parse(body);
   if (current.status === "ARCHIVED") throw new AppError("CONFLICT", "Archived listings can't be edited");
   if (data.branchId && data.branchId !== current.branchId) {
     const b = await prisma.branch.findUnique({ where: { id: data.branchId } });
@@ -198,16 +204,22 @@ owner.patch("/owner/listings/:id", async (req, res) => {
   if (data.categoryId && !(await prisma.category.findFirst({ where: { id: data.categoryId, active: true } })))
     throw new AppError("VALIDATION_FAILED", "Choose an approved category", { categoryId: ["Unknown category"] });
   const material = MATERIAL_FIELDS.some((f) => data[f] !== undefined && JSON.stringify(data[f]) !== JSON.stringify(current[f]));
-  const reReview = material && current.status === "PUBLISHED";
+  const reReview = material && current.status === "PUBLISHED" && await listingApprovalRequired();
   const updated = await bumpVersion(
     () => prisma.listing.updateMany({
       where: { id: current.id, version },
-      data: { ...data, specs: data.specs as Prisma.InputJsonValue | undefined, version: { increment: 1 }, ...(reReview ? { status: "IN_REVIEW" } : {}) },
+      data: { ...data, specs: data.specs as Prisma.InputJsonValue | undefined, version: { increment: 1 }, ...(reReview ? { status: "IN_REVIEW" } : {}),
+        ...(material && current.status === "PAUSED" ? { publishedAt: null } : {}) },
     }),
     () => prisma.listing.findUniqueOrThrow({ where: { id: current.id } }),
   );
   if (reReview) await audit({ actorId: req.user!.id, action: "listing.material_change", targetType: "listing", targetId: current.id, correlationId: rid(req) });
-  res.json(await listingView(updated));
+  return updated;
+}
+
+owner.patch("/owner/listings/:id", async (req, res) => {
+  const current = await loadManagedListing(req.user!.id, String(req.params.id), rid(req));
+  res.json(await listingView(await applyListingEdits(req, current, req.body)));
 });
 
 owner.post("/owner/listings/:id/duplicate", async (req, res) => {
@@ -223,22 +235,25 @@ owner.post("/owner/listings/:id/duplicate", async (req, res) => {
 /** Status changes requested by the owner. Publication goes through admin review. */
 const STATUS_ACTIONS = ["submit", "pause", "resume", "archive"] as const;
 for (const action of STATUS_ACTIONS) owner.post(`/owner/listings/:id/${action}`, async (req, res) => {
-  const l = await loadManagedListing(req.user!.id, String(req.params.id), rid(req));
+  let l = await loadManagedListing(req.user!.id, String(req.params.id), rid(req));
+  // "Submit" may carry the editor's unsaved changes: save them first, then judge the result.
+  const hasEdits = action === "submit" && req.body && typeof req.body === "object" && "version" in req.body;
+  if (hasEdits) l = await applyListingEdits(req, l, req.body);
   const org = await prisma.organization.findUniqueOrThrow({ where: { id: l.organizationId } });
   let next: Listing["status"];
 
   if (action === "submit") {
-    if (!["DRAFT", "REJECTED", "PAUSED"].includes(l.status)) throw new AppError("CONFLICT", `Can't submit a ${l.status.toLowerCase()} listing`);
+    const view = await listingView(l);
+    if (!["DRAFT", "REJECTED", "PAUSED"].includes(l.status) && !(l.status === "IN_REVIEW" && !view.approvalRequired)) throw new AppError("CONFLICT", `Can't submit a ${l.status.toLowerCase()} listing`);
     if (org.approvalStatus !== "APPROVED") throw new AppError("CONFLICT", "Your owner profile must be approved before listings can be published");
     if (org.suspendedAt) throw new AppError("CONFLICT", "Your account is suspended");
-    const view = await listingView(l);
     if (view.publicationIssues.length) {
       const fe: Record<string, string[]> = {};
       for (const i of view.publicationIssues) (fe[i.field] ??= []).push(i.message);
       throw new AppError("VALIDATION_FAILED", "Complete the listing before submitting", fe);
     }
     // A paused listing that was already reviewed (no material change since) goes straight back live.
-    next = l.status === "PAUSED" && l.publishedAt ? "PUBLISHED" : "IN_REVIEW";
+    next = !view.approvalRequired || (l.status === "PAUSED" && l.publishedAt) ? "PUBLISHED" : "IN_REVIEW";
   } else if (action === "pause") {
     if (!["PUBLISHED", "IN_REVIEW"].includes(l.status)) throw new AppError("CONFLICT", "Only live or in-review listings can be paused");
     next = "PAUSED";
@@ -251,25 +266,34 @@ for (const action of STATUS_ACTIONS) owner.post(`/owner/listings/:id/${action}`,
     next = "ARCHIVED";
   }
 
-  const updated = await prisma.listing.update({ where: { id: l.id }, data: { status: next, version: { increment: 1 }, ...(next === "IN_REVIEW" ? { rejectionReason: null } : {}) } });
+  const updated = await prisma.listing.update({
+    where: { id: l.id, version: l.version },
+    data: {
+      status: next, version: { increment: 1 },
+      ...(action === "submit" ? { rejectionReason: null } : {}),
+      ...(next === "PUBLISHED" ? { publishedAt: l.publishedAt ?? new Date() } : {}),
+      ...(next === "PAUSED" && l.status === "IN_REVIEW" ? { publishedAt: null } : {}),
+    },
+  });
   await audit({ actorId: req.user!.id, action: `listing.${action}`, targetType: "listing", targetId: l.id, change: { from: l.status, to: next }, correlationId: rid(req) });
   res.json(await listingView(updated));
 });
 
 // ---------- Photos ----------
 
-owner.post("/owner/listings/:id/media", rawUpload(PHOTO_MAX_BYTES), async (req, res) => {
+owner.post("/owner/listings/:id/media", rawUpload(PROFILE_AND_LISTING_PHOTO_MAX_BYTES), async (req, res) => {
   const l = await loadManagedListing(req.user!.id, String(req.params.id), rid(req));
   if (l.status === "ARCHIVED") throw new AppError("CONFLICT", "Archived listings can't be edited");
   const count = await prisma.listingMedia.count({ where: { listingId: l.id } });
   if (count >= 10) throw new AppError("VALIDATION_FAILED", "A listing can have at most 10 photos", { photos: ["Max 10"] });
   const photo = await processPhoto(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
   const key = newKey("listing-photos", "webp");
+  const reReview = l.status === "PUBLISHED" && await listingApprovalRequired();
   await putObject(key, photo.data);
   await prisma.$transaction([
     prisma.listingMedia.create({ data: { listingId: l.id, objectKey: key, sha256: photo.sha256, width: photo.width, height: photo.height, sortOrder: count } }),
     // New photos are a material change on a live listing.
-    prisma.listing.update({ where: { id: l.id }, data: { version: { increment: 1 }, ...(l.status === "PUBLISHED" ? { status: "IN_REVIEW" } : {}) } }),
+    prisma.listing.update({ where: { id: l.id }, data: { version: { increment: 1 }, ...(reReview ? { status: "IN_REVIEW" } : {}), ...(l.status === "PAUSED" ? { publishedAt: null } : {}) } }),
   ]);
   res.status(201).json(await listingView(await prisma.listing.findUniqueOrThrow({ where: { id: l.id } })));
 });

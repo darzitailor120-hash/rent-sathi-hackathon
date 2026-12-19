@@ -74,8 +74,8 @@
   .rs-stepper input::-webkit-inner-spin-button { display: none; }
 
   .rs-checkout-steps { counter-reset: rs-step; }
-  .rs-step-title { display: flex; align-items: center; gap: .7rem; font-family: var(--font-heading); font-size: 1.1rem; font-weight: 700; letter-spacing: -.015em; }
-  .rs-step-title::before { counter-increment: rs-step; content: counter(rs-step); display: grid; place-items: center; flex-shrink: 0; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--rs-secondary); color: var(--rs-on-secondary); font-size: .8rem; }
+  .rs-step-title { display: flex; align-items: center; gap: .75rem; font-family: var(--font-heading); font-size: 1.2rem; font-weight: 700; letter-spacing: -.015em; }
+  .rs-step-title::before { counter-increment: rs-step; content: counter(rs-step); display: grid; place-items: center; flex-shrink: 0; width: 2rem; height: 2rem; border-radius: .7rem; background: var(--rs-primary); color: var(--rs-on-primary); font-size: .8rem; }
 
   .rs-facts > div { display: flex; justify-content: space-between; gap: 1rem; padding-block: .7rem; border-bottom: 1px solid var(--rs-line); font-size: .875rem; }
   .rs-facts > div:last-child { border-bottom: 0; }
@@ -108,3 +108,17 @@
 .rs-searchbar input:focus, .rs-searchbar input:focus-visible { outline: none; }
 .rs-searchbar input::placeholder { color: var(--rs-muted); opacity: 1; }
 .rs-searchbar input::-webkit-search-cancel-button { display: none; }
+
+/* Toasts: rounded, lifted, with the icon in the message's colour. */
+[data-sonner-toast].foundation-toast { gap: .7rem; padding: .85rem 1rem; border-radius: 1rem; box-shadow: var(--rs-shadow-lift); font-size: .9rem; font-weight: 500; }
+[data-sonner-toast].foundation-toast [data-icon] { width: 1.25rem; height: 1.25rem; }
+[data-sonner-toast].foundation-toast[data-type="success"] [data-icon] { color: var(--rs-success); }
+[data-sonner-toast].foundation-toast[data-type="error"] { border-color: color-mix(in srgb, var(--rs-danger) 35%, var(--rs-line)); }
+[data-sonner-toast].foundation-toast[data-type="error"] [data-icon] { color: var(--rs-danger); }
+[data-sonner-toast].foundation-toast[data-type="loading"] [data-icon] { color: var(--rs-primary); }
+[data-sonner-toast].foundation-toast [data-close-button] { background: var(--rs-surface); border-color: var(--rs-line); color: var(--rs-muted); }
+
+.rs-assistant-chat { height: max(24rem, calc(100dvh - 10rem - env(safe-area-inset-bottom))); }
+@media (min-width: 768px) {
+  .rs-assistant-chat { height: max(26rem, calc(100dvh - 8.5rem)); }
+}

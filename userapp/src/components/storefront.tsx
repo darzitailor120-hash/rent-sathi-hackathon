@@ -8,12 +8,11 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, CalendarCheck, CalendarDays, Grid2X2, MapPin, PackageCheck, Search, Sparkles } from "lucide-react";
 import { cityByName, cityBySlug, type ListingCard as Listing, type ListingDetail } from "@rentsathi/shared";
 import { useI18n } from "@/components/i18n-provider";
-import { LocationPicker } from "@/components/location-picker";
+import { LocationDropdown } from "@/components/location-picker";
 import { placeParams, usePlace } from "@/components/place-provider";
 import { CardSkeleton, ListingCard } from "@/components/listing-card";
 import { EquipmentImage } from "@/components/equipment-image";
 import { Alert, Button, Pill } from "@/components/ui";
-import { Sheet } from "@/components/ui/sheet";
 import { CategoryRail } from "@/components/category-rail";
 import { SearchField } from "@/components/search-field";
 import { SearchDates } from "@/components/search-dates";
@@ -38,7 +37,6 @@ export default function Storefront({ categoriesSeed, listingsSeed, kitsSeed }: S
   const router = useRouter();
   const categories = useCategories(categoriesSeed);
   const [window, setWindow] = useState<Win | null>(null);
-  const [locationOpen, setLocationOpen] = useState(false);
 
   const city = place.city ? cityBySlug(place.city) : undefined;
   const location = city ? cityLabel(city.nameEn, locale) : t(place.lat === undefined ? "home.everywhere" : "search.nearMe");
@@ -83,10 +81,9 @@ export default function Storefront({ categoriesSeed, listingsSeed, kitsSeed }: S
           <SearchDates value={window} onChange={setWindow}>
             <SearchField icon={CalendarDays} label={t("home.date")} value={date || t("home.anyDate")} />
           </SearchDates>
-          <Sheet title={t("home.where")} closeLabel={t("common.close")} open={locationOpen} onOpenChange={setLocationOpen}
-            trigger={<SearchField icon={MapPin} label={t("home.where")} value={location} />}>
-            <LocationPicker value={place} onChange={(value) => { choosePlace(value); setLocationOpen(false); }} />
-          </Sheet>
+          <LocationDropdown value={place} onChange={choosePlace}>
+            <SearchField icon={MapPin} label={t("home.where")} value={location} />
+          </LocationDropdown>
           <Button type="submit" size="large" className="min-h-14"><Search size={18} aria-hidden />{t("search.button")}</Button>
         </form>
       </section>

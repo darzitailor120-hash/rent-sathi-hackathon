@@ -4,7 +4,7 @@
   "packageManager": "pnpm@11.13.1",
   "scripts": {
     "db:start": "pnpm --filter @rentsathi/backend db:start",
-    "dev": "pnpm -r --parallel --filter ./backend --filter ./userapp dev",
+    "dev": "pnpm -r --parallel --filter ./backend --filter ./userapp run \"/^dev(:db)?$/\"",
     "dev:backend": "pnpm --filter @rentsathi/backend dev",
     "dev:userapp": "pnpm --filter @rentsathi/userapp dev",
     "worker": "pnpm --filter @rentsathi/backend worker",
