@@ -13,6 +13,12 @@
   ],
   "tags": [
     {
+      "name": "admin/bookings"
+    },
+    {
+      "name": "admin/commission"
+    },
+    {
       "name": "admin/disputes"
     },
     {
@@ -23,6 +29,18 @@
     },
     {
       "name": "admin/ops"
+    },
+    {
+      "name": "admin/overview"
+    },
+    {
+      "name": "admin/settings"
+    },
+    {
+      "name": "admin/suppliers"
+    },
+    {
+      "name": "admin/users"
     },
     {
       "name": "admin/verification-files"
@@ -71,6 +89,9 @@
     },
     {
       "name": "me/favorites"
+    },
+    {
+      "name": "me/password"
     },
     {
       "name": "me/sessions"
@@ -127,10 +148,183 @@
       "name": "recommendations"
     },
     {
+      "name": "transcribe"
+    },
+    {
       "name": "webhooks"
     }
   ],
   "paths": {
+    "/admin/bookings": {
+      "get": {
+        "tags": [
+          "admin/bookings"
+        ],
+        "summary": "GET /admin/bookings",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\w-]{8,100}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-platform-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/admin/bookings/{id}": {
+      "get": {
+        "tags": [
+          "admin/bookings"
+        ],
+        "summary": "GET /admin/bookings/{id}",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-platform-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/admin/commission": {
+      "get": {
+        "tags": [
+          "admin/commission"
+        ],
+        "summary": "GET /admin/commission",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-platform-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/admin/commission/{orgId}/payments": {
+      "post": {
+        "tags": [
+          "admin/commission"
+        ],
+        "summary": "POST /admin/commission/{orgId}/payments",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-platform-roles": [
+          "ADMIN"
+        ]
+      }
+    },
     "/admin/disputes": {
       "get": {
         "tags": [
@@ -480,6 +674,499 @@
         ]
       }
     },
+    "/admin/overview": {
+      "get": {
+        "tags": [
+          "admin/overview"
+        ],
+        "summary": "GET /admin/overview",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-platform-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/admin/settings/commission": {
+      "put": {
+        "tags": [
+          "admin/settings"
+        ],
+        "summary": "PUT /admin/settings/commission",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-platform-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/admin/settings/commission-limit": {
+      "patch": {
+        "tags": [
+          "admin/settings"
+        ],
+        "summary": "PATCH /admin/settings/commission-limit",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-platform-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/admin/settings/listings": {
+      "get": {
+        "tags": [
+          "admin/settings"
+        ],
+        "summary": "GET /admin/settings/listings",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-platform-roles": [
+          "ADMIN"
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin/settings"
+        ],
+        "summary": "PATCH /admin/settings/listings",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-platform-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/admin/suppliers": {
+      "get": {
+        "tags": [
+          "admin/suppliers"
+        ],
+        "summary": "GET /admin/suppliers",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-platform-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/admin/suppliers/{id}": {
+      "get": {
+        "tags": [
+          "admin/suppliers"
+        ],
+        "summary": "GET /admin/suppliers/{id}",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-platform-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/admin/suppliers/{id}/reactivate": {
+      "post": {
+        "tags": [
+          "admin/suppliers"
+        ],
+        "summary": "POST /admin/suppliers/{id}/reactivate",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-platform-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/admin/suppliers/{id}/suspend": {
+      "post": {
+        "tags": [
+          "admin/suppliers"
+        ],
+        "summary": "POST /admin/suppliers/{id}/suspend",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-platform-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/admin/users": {
+      "get": {
+        "tags": [
+          "admin/users"
+        ],
+        "summary": "GET /admin/users",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-platform-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/admin/users/{id}/block": {
+      "post": {
+        "tags": [
+          "admin/users"
+        ],
+        "summary": "POST /admin/users/{id}/block",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-platform-roles": [
+          "ADMIN"
+        ]
+      }
+    },
+    "/admin/users/{id}/unblock": {
+      "post": {
+        "tags": [
+          "admin/users"
+        ],
+        "summary": "POST /admin/users/{id}/unblock",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-platform-roles": [
+          "ADMIN"
+        ]
+      }
+    },
     "/admin/verification-files/{fileId}": {
       "get": {
         "tags": [
@@ -819,7 +1506,7 @@
                   },
                   "password": {
                     "type": "string",
-                    "minLength": 10,
+                    "minLength": 8,
                     "maxLength": 128
                   },
                   "locale": {
@@ -890,7 +1577,7 @@
                   },
                   "password": {
                     "type": "string",
-                    "minLength": 10,
+                    "minLength": 8,
                     "maxLength": 128
                   }
                 },
@@ -2752,6 +3439,22 @@
                       "en",
                       "ur"
                     ]
+                  },
+                  "profileAddress": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "nullable": true
+                  },
+                  "location": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "nullable": true
+                  },
+                  "avatar": {
+                    "type": "string",
+                    "maxLength": 2666691,
+                    "pattern": "^data:image\\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$",
+                    "nullable": true
                   }
                 },
                 "additionalProperties": false
@@ -2873,7 +3576,73 @@
         }
       }
     },
+    "/me/password": {
+      "post": {
+        "tags": [
+          "me/password"
+        ],
+        "summary": "POST /me/password",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
     "/me/sessions": {
+      "delete": {
+        "tags": [
+          "me/sessions"
+        ],
+        "summary": "DELETE /me/sessions",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
       "get": {
         "tags": [
           "me/sessions"
@@ -4725,6 +5494,50 @@
         "x-scope": "organization membership and branch; other organizations get 404"
       }
     },
+    "/owner/orders/{id}/change-pickup": {
+      "post": {
+        "tags": [
+          "owner/orders"
+        ],
+        "summary": "POST /owner/orders/{id}/change-pickup",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-scope": "organization membership and branch; other organizations get 404"
+      }
+    },
     "/owner/orders/{id}/claim": {
       "post": {
         "tags": [
@@ -5942,6 +6755,44 @@
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-scope": "organization membership and branch; other organizations get 404"
+      }
+    },
+    "/owner/organizations/{orgId}/commission": {
+      "get": {
+        "tags": [
+          "owner/organizations"
+        ],
+        "summary": "GET /owner/organizations/{orgId}/commission",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -7538,6 +8389,14 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "previousIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 200
+                  },
                   "messages": {
                     "type": "array",
                     "items": {
@@ -7652,6 +8511,68 @@
                 "additionalProperties": false
               }
             }
+          }
+        }
+      }
+    },
+    "/recommendations/examples": {
+      "get": {
+        "tags": [
+          "recommendations"
+        ],
+        "summary": "GET /recommendations/examples",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/transcribe": {
+      "post": {
+        "tags": [
+          "transcribe"
+        ],
+        "summary": "POST /transcribe",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
           }
         }
       }

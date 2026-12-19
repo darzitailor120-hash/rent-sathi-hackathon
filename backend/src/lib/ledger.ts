@@ -10,6 +10,11 @@ export const ACCOUNTS = {
   /** Cash a supplier collected at pickup and still holds (the renter's deposit). */
   ownerCash: (orgId: string) => `asset:owner_cash:${orgId}`,
   refundsDue: (bookingId: string) => `liability:refunds_due:${bookingId}`,
+  /** Commission an owner owes the platform (they hold the renter's cash). */
+  commissionDue: (orgId: string) => `asset:commission_due:${orgId}`,
+  commissionRevenue: "revenue:commission",
+  /** Money the platform received directly, e.g. commission an owner paid in. */
+  platformCash: "asset:platform_cash",
 } as const;
 
 export type Entry = { account: string; direction: "DEBIT" | "CREDIT"; amount: number };

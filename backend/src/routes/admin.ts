@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { listingApprovalRequired } from "../lib/listing-settings";
+import { commissionByOwner, commissionTiers, dueLimit, recordCommissionPayment, saveCommissionTiers, saveDueLimit } from "../lib/commission";
 import { Router } from "express";
 import { adminDecisionSchema, publicationIssues } from "@rentsathi/shared";
 import { prisma } from "../lib/db";
@@ -27,6 +28,47 @@ admin.patch("/admin/settings/listings", async (req, res) => {
     }, tx);
   });
   res.json(data);
+});
+
+// ---------- Commission ----------
+
+const tierSchema = z.object({
+  minRate: z.number().int().min(0).max(1_000_000_000),
+  percentBps: z.number().int().min(0).max(5000),
+}).strict();
+
+admin.get("/admin/commission", async (_req, res) => {
+  const [tiers, owners, limit] = await Promise.all([commissionTiers(), commissionByOwner(), dueLimit()]);
+  res.json({ tiers, owners, dueLimit: limit });
+});
+
+/** Owners owing more than this (paisa) are suspended until they pay it down; 0 turns it off. Applies at once. */
+admin.patch("/admin/settings/commission-limit", async (req, res) => {
+  const { dueLimit: limit } = z.object({ dueLimit: z.number().int().min(0).max(1_000_000_000) }).strict().parse(req.body);
+  res.json(await saveDueLimit(limit, (tx) => audit({
+    actorId: req.user!.id, action: "settings.commission_due_limit", targetType: "commission_settings",
+    change: { dueLimit: limit }, correlationId: String(req.id),
+  }, tx)));
+});
+
+admin.put("/admin/settings/commission", async (req, res) => {
+  const { tiers } = z.object({ tiers: z.array(tierSchema).min(1).max(10) }).strict().parse(req.body);
+  const saved = await saveCommissionTiers(tiers, (tx) => audit({
+    actorId: req.user!.id, action: "settings.commission_tiers", targetType: "commission_tiers",
+    change: { tiers }, correlationId: String(req.id),
+  }, tx));
+  res.json({ tiers: saved });
+});
+
+/** Records commission an owner paid in (cash or transfer). The paymentId makes a retried click count once. */
+admin.post("/admin/commission/:orgId/payments", async (req, res) => {
+  const orgId = z.string().uuid().parse(req.params.orgId);
+  const { amount, paymentId } = z.object({ amount: z.number().int().min(1), paymentId: z.string().uuid() }).strict().parse(req.body);
+  const result = await recordCommissionPayment(orgId, amount, paymentId, (tx) => audit({
+    actorId: req.user!.id, action: "commission.payment_recorded", targetType: "organization", targetId: orgId,
+    change: { amount, paymentId }, correlationId: String(req.id),
+  }, tx));
+  res.json(result);
 });
 
 // ---------- Supplier verification ----------

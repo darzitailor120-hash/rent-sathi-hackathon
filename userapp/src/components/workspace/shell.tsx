@@ -11,7 +11,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeftRight, BadgeCheck, Box, Boxes, CalendarCheck, Store, Users, CalendarDays, CalendarX2, ChevronRight, ChevronsUpDown, ClipboardCheck, ClipboardList,
   LayoutDashboard, Layers, ListRestart, LogOut, PanelLeftClose, PanelLeftOpen, Plus, Receipt, Scale, Settings, ShieldCheck, Sun,
-  UserRound, Wallet, X, type LucideIcon,
+  Percent, UserRound, Wallet, X, type LucideIcon,
 } from "lucide-react";
 import type { MeResponse } from "@rentsathi/shared";
 import { api } from "@/lib/api";
@@ -57,6 +57,7 @@ const ADMIN_NAV: Group[] = [
     label: "nav.grp.finance", items: [
       { href: "/admin/refunds", label: "nav.refunds", Icon: Receipt, roles: ["FINANCE", "ADMIN"] },
       { href: "/admin/payouts", label: "nav.payouts", Icon: Wallet, roles: ["FINANCE", "ADMIN"] },
+      { href: "/admin/commission", label: "nav.commission", Icon: Percent, roles: ["ADMIN"] },
     ],
   },
   {

@@ -20,7 +20,7 @@ const pkMidnight = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - PK
 
 export type StatementLine = {
   at: Date; reference: string | null; bookingId: string | null;
-  type: "RENTAL" | "FEES" | "EXTENSION" | "DAMAGE_AWARD" | "REFUND" | "PAYOUT" | "CASH" | "ADJUSTMENT";
+  type: "RENTAL" | "FEES" | "EXTENSION" | "DAMAGE_AWARD" | "REFUND" | "PAYOUT" | "CASH" | "ADJUSTMENT" | "COMMISSION" | "COMMISSION_PAID";
   description: string; amount: number;
 };
 export type DepositLine = { at: Date; reference: string; type: "RECEIVED" | "RETURNED" | "AWARDED"; amount: number };
@@ -34,12 +34,13 @@ type Row = { tx_id: string; event_key: string; description: string; booking_id: 
  */
 export async function statement(organizationId: string, branchIds: string[] | null, from: Date, to: Date) {
   const owner = ACCOUNTS.ownerPayable(organizationId);
+  const fee = ACCOUNTS.commissionDue(organizationId);
   const rows = await prisma.$queryRaw<Row[]>`
     SELECT t.id AS tx_id, t.event_key, t.description, t.booking_id, t.created_at, e.direction, e.amount, e.account
     FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.transaction_id
     LEFT JOIN bookings b ON b.id = t.booking_id
     WHERE t.created_at >= ${from} AND t.created_at < ${to}
-      AND (e.account = ${owner} OR (e.account LIKE 'liability:deposits_held:%' AND b.organization_id = ${organizationId}::uuid))
+      AND (e.account = ${owner} OR e.account = ${fee} OR (e.account LIKE 'liability:deposits_held:%' AND b.organization_id = ${organizationId}::uuid))
       ${branchIds ? Prisma.sql`AND b.branch_id IN (${Prisma.join(branchIds.map((b) => Prisma.sql`${b}::uuid`))})` : Prisma.empty}
     ORDER BY t.created_at, t.id`;
   const bookingIds = [...new Set(rows.map((r) => r.booking_id).filter((x): x is string => !!x))];
@@ -58,6 +59,11 @@ export async function statement(organizationId: string, branchIds: string[] | nu
     const b = r.booking_id ? bookings.get(r.booking_id) : undefined;
     const signed = r.direction === "CREDIT" ? r.amount : -r.amount;
     const base = { at: r.created_at, reference: b?.reference ?? null, bookingId: r.booking_id };
+    if (r.account === fee) {
+      // Commission is a cost to the owner when charged; paying it in is money out, not a cost.
+      lines.push({ ...base, type: r.direction === "DEBIT" ? "COMMISSION" : "COMMISSION_PAID", description: r.description, amount: -r.amount });
+      continue;
+    }
     if (r.account !== owner) {
       // Deposit movements: informational, never earnings.
       if (!b) continue;
@@ -92,8 +98,10 @@ export async function statement(organizationId: string, branchIds: string[] | nu
     adjustments: sum(["ADJUSTMENT"]),
     payouts: sum(["PAYOUT"]),
     cash: sum(["CASH"]),
+    commission: sum(["COMMISSION"]),
+    commissionPaid: sum(["COMMISSION_PAID"]),
     /** Net earnings in the period: everything except payouts, cash already received and deposits. */
-    earnings: sum(["RENTAL", "FEES", "EXTENSION", "DAMAGE_AWARD", "REFUND", "ADJUSTMENT"]),
+    earnings: sum(["RENTAL", "FEES", "EXTENSION", "DAMAGE_AWARD", "REFUND", "ADJUSTMENT", "COMMISSION"]),
     depositsReceived: deposits.filter((d) => d.type === "RECEIVED").reduce((s, d) => s + d.amount, 0),
     depositsReturned: deposits.filter((d) => d.type === "RETURNED").reduce((s, d) => s + d.amount, 0),
   };
@@ -121,9 +129,11 @@ export function statementCsv(s: Awaited<ReturnType<typeof statement>>, meta: { o
     ["Damage awards", "", "", "", rs(s.totals.damageAwards)],
     ["Refunds", "", "", "", rs(s.totals.refunds)],
     ["Adjustments", "", "", "", rs(s.totals.adjustments)],
+    ["RentSathi commission", "", "", "", rs(s.totals.commission)],
     ["Net earnings", "", "", "", rs(s.totals.earnings)],
     ["Payouts", "", "", "", rs(s.totals.payouts)],
     ["Received in cash", "", "", "", rs(s.totals.cash)],
+    ["Commission paid to RentSathi", "", "", "", rs(s.totals.commissionPaid)],
     [],
     ["Deposits (held for renters, not earnings)"],
     ["Date (UTC)", "Reference", "Movement", "", "Amount (PKR)"],

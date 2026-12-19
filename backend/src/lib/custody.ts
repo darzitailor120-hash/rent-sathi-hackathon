@@ -11,6 +11,7 @@ import { hit } from "./rate-limit";
 import { safeEqual } from "./crypto";
 import { decryptJson, encryptJson } from "./secure";
 import { ACCOUNTS, post } from "./ledger";
+import { chargeCommission } from "./commission";
 import { isOverlapError } from "./availability";
 import * as provider from "./payments";
 import { pkDateTime } from "./invoice";
@@ -153,6 +154,7 @@ async function collectCash(tx: Tx, b: Booking, actorId: string, confirmed: boole
     { account: owed, direction: "DEBIT", amount: sum("RENTAL") },
     { account: ownerCash, direction: "CREDIT", amount: sum("RENTAL") },
   ], b.id);
+  await chargeCommission(tx, b);
   await event(tx, b.id, "cash_collected", actorId, { amount: sum() });
 }
 

@@ -153,6 +153,8 @@ model Organization {
   approvalStatus  ApprovalStatus @default(DRAFT) @map("approval_status")
   rejectionReason String?        @map("rejection_reason")
   suspendedAt     DateTime?      @map("suspended_at") @db.Timestamptz
+  /// Set when the suspension is automatic, for unpaid commission over the limit; paying it down lifts it.
+  suspendedForDues Boolean       @default(false) @map("suspended_for_dues")
   version         Int            @default(1)
   createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz
@@ -761,6 +763,9 @@ model BookingLine {
   method    String
   rent      Int
   deposit   Int
+  /// Platform commission locked in at booking: rate in basis points and the amount in paisa.
+  commissionBps Int @default(0) @map("commission_bps")
+  commission    Int @default(0)
 
   booking     Booking      @relation(fields: [bookingId], references: [id], onDelete: Restrict)
   listing     Listing      @relation(fields: [listingId], references: [id], onDelete: Restrict)
@@ -1219,4 +1224,21 @@ model ListingSettings {
   approvalRequired Boolean @default(false) @map("approval_required")
 
   @@map("listing_settings")
+}
+
+/// Commission the platform charges owners, by the item's listed rate (paisa). The highest minRate not above the rate applies.
+model CommissionTier {
+  id         String @id @default(uuid()) @db.Uuid
+  minRate    Int    @unique @map("min_rate")
+  percentBps Int    @map("percent_bps")
+
+  @@map("commission_tiers")
+}
+
+/// Single row. Owners owing more commission than dueLimit (paisa) are suspended; 0 = never.
+model CommissionSettings {
+  id       Int @id @default(1)
+  dueLimit Int @default(500000) @map("due_limit")
+
+  @@map("commission_settings")
 }

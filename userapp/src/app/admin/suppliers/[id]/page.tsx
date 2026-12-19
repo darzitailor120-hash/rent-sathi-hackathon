@@ -18,7 +18,7 @@ import { fmt, money, pkTime } from "@/lib/owner";
 import type { MessageKey } from "@/i18n/messages";
 
 type Detail = {
-  id: string; name: string; ownerType: string; contactEmail: string; contactPhone: string; approvalStatus: string; rejectionReason: string | null; suspendedAt: string | null; createdAt: string;
+  id: string; name: string; ownerType: string; contactEmail: string; contactPhone: string; approvalStatus: string; rejectionReason: string | null; suspendedAt: string | null; suspendedForDues?: boolean; createdAt: string;
   branches: { id: string; name: string; city: string; area: string; addressLine: string; serviceRadiusM: number }[];
   memberships: { role: string; user: { id: string; name: string; email: string; status: string; createdAt: string } }[];
   verificationFiles: { id: string; kind: string; mimeType: string; sizeBytes: number }[];
@@ -70,7 +70,7 @@ export default function SupplierDetail({ params }: { params: Promise<{ id: strin
     <div className="space-y-6">
       <Link href="/admin/suppliers" className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-ink"><ArrowLeft size={16} className="rtl:-scale-x-100" aria-hidden />{t("mg.backSuppliers")}</Link>
 
-      {s.suspendedAt && <Alert tone="error"><strong>{t("mg.suspendedBanner")}</strong> {fmt(t("mg.suspendedSince"), { when: pkTime(s.suspendedAt) })}</Alert>}
+      {s.suspendedAt && <Alert tone="error"><strong>{t("mg.suspendedBanner")}</strong> {fmt(t("mg.suspendedSince"), { when: pkTime(s.suspendedAt) })}{s.suspendedForDues && <> {t("mg.suspendedDues")}</>}</Alert>}
 
       {/* Header */}
       <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6">

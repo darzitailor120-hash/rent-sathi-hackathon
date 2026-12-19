@@ -15,6 +15,7 @@ import { ACTIVE_STATES, freeUnits, isOverlapError, nextCommonSlot, occupiedWindo
 import { decryptJson, encryptJson } from "./secure";
 import { createTasks } from "./operations";
 import { ACCOUNTS, post } from "./ledger";
+import { lineCommissions } from "./commission";
 import * as provider from "./payments";
 import { logger } from "./logger";
 import { issueInvoice, pkDateTime, rupees } from "./invoice";
@@ -300,6 +301,7 @@ export async function createBooking(quoteId: string, renterId: string, policyVer
         });
       }
 
+      const commissions = await lineCommissions(tx, quote.lines, quote.rent, quote.discount);
       const booking = await tx.booking.create({
         data: {
           reference: newReference(), quoteId: quote.id, renterId, organizationId: quote.organizationId, branchId: quote.branchId,
@@ -307,7 +309,7 @@ export async function createBooking(quoteId: string, renterId: string, policyVer
           outbound: quote.outbound, returnMethod: quote.returnMethod, outboundSlotId: quote.outboundSlotId, returnSlotId: quote.returnSlotId,
           addressEnc: quote.addressEnc, rent: quote.rent, discount: quote.discount, deliveryFee: quote.deliveryFee, collectionFee: quote.collectionFee,
           deposit: quote.deposit, total: quote.total, totalDue: quote.totalDue, policyVersion: quote.policyVersion, policyAcceptedAt: now,
-          lines: { create: quote.lines.map((l) => ({ listingId: l.listingId, title: l.title, quantity: l.quantity, method: l.method, rent: l.rent, deposit: l.deposit })) },
+          lines: { create: quote.lines.map((l, i) => ({ listingId: l.listingId, title: l.title, quantity: l.quantity, method: l.method, rent: l.rent, deposit: l.deposit, ...commissions[i]! })) },
         },
         include: { lines: true },
       });

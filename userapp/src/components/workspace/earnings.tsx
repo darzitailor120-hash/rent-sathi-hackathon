@@ -6,7 +6,7 @@ import { addDays, type Statement } from "@/lib/ops";
 import { pkDayOf } from "@/lib/tasks";
 import { useI18n } from "../i18n-provider";
 
-const NOT_EARNED = ["PAYOUT", "CASH"];
+const NOT_EARNED = ["PAYOUT", "CASH", "COMMISSION_PAID"];
 const compact = (n: number) => new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
 /** Net earnings per Pakistan day, with empty days filled in. */

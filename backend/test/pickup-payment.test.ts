@@ -106,7 +106,11 @@ describe("pay on pickup", () => {
     expect(await bal(ACCOUNTS.depositsHeld(b.id))).toBe(0);
     expect((await eligibleForPayout(s.owner.org.id)).total).toBe(0);
     const st = await statement(s.owner.org.id, null, new Date(Date.now() - HOUR), new Date(Date.now() + HOUR));
-    expect(st.totals).toMatchObject({ earnings: b.total, cash: -b.total, payouts: 0, depositsReceived: b.deposit, depositsReturned: b.deposit });
+    // RentSathi's commission is the owner's cost: it comes off earnings, and the owner owes it until paid in.
+    const commission = (await prisma.bookingLine.findMany({ where: { bookingId: b.id } })).reduce((n, l) => n + l.commission, 0);
+    expect(commission).toBeGreaterThan(0);
+    expect(await bal(ACCOUNTS.commissionDue(s.owner.org.id))).toBe(commission);
+    expect(st.totals).toMatchObject({ earnings: b.total - commission, commission: -commission, cash: -b.total, payouts: 0, depositsReceived: b.deposit, depositsReturned: b.deposit });
   });
 
   it("keeps an awarded part of the cash deposit with the supplier and returns the rest", async () => {

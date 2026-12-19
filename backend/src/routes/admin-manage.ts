@@ -44,7 +44,7 @@ adminManage.get("/admin/suppliers", async (_req, res) => {
   res.json({
     items: orgs.map((o) => ({
       id: o.id, name: o.name, ownerType: o.ownerType, contactEmail: o.contactEmail, contactPhone: o.contactPhone,
-      approvalStatus: o.approvalStatus, suspendedAt: o.suspendedAt, createdAt: o.createdAt,
+      approvalStatus: o.approvalStatus, suspendedAt: o.suspendedAt, suspendedForDues: o.suspendedForDues, createdAt: o.createdAt,
       cities: [...new Set(o.branches.map((b) => b.city))],
       owner: o.memberships[0]?.user ?? null,
       liveListings: o._count.listings, bookings: o._count.bookings,
@@ -107,7 +107,8 @@ adminManage.post("/admin/suppliers/:id/reactivate", async (req, res) => {
   if (!o) throw new AppError("NOT_FOUND", "Supplier not found");
   if (!o.suspendedAt) throw new AppError("CONFLICT", "This supplier is not suspended");
   await prisma.$transaction(async (tx) => {
-    await tx.organization.update({ where: { id }, data: { suspendedAt: null, version: { increment: 1 } } });
+    // An admin can lift a dues suspension by hand; it comes back if the owner is still over the limit at their next charge.
+    await tx.organization.update({ where: { id }, data: { suspendedAt: null, suspendedForDues: false, version: { increment: 1 } } });
     await audit({ actorId: req.user!.id, action: "organization.reactivate", targetType: "organization", targetId: id, correlationId: String(req.id) }, tx);
   });
   res.json({ suspended: false });

@@ -17,6 +17,7 @@ import { encryptJson } from "../lib/secure";
 import { verifyPassword } from "../lib/password";
 import { listSlots } from "../lib/booking";
 import { opsStatus } from "../lib/monitoring";
+import { commissionOwed, commissionTiers, dueLimit } from "../lib/commission";
 import {
   createPayout, eligibleForPayout, sendPayout, slotFits, metrics, pkDay, reconcile, recordNoShow, reschedule, statement, statementCsv, taskAction,
 } from "../lib/operations";
@@ -231,6 +232,17 @@ operations.get("/owner/statements.csv", async (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="rentsathi-statement-${pkDay(s.from)}-to-${pkDay(new Date(s.to.getTime() - 1))}.csv"`);
   res.send(statementCsv(result, { organization: org.name, from: s.from, to: s.to }));
+});
+
+/** The owner's RentSathi commission: what they owe now and the rates by item price. */
+operations.get("/owner/organizations/:orgId/commission", async (req, res) => {
+  const orgId = orgParam(req);
+  await assertOrgAccess(req.user!.id, orgId, { roles: ["OWNER"], requestId: rid(req) });
+  const [owed, tiers, limit, org] = await Promise.all([
+    commissionOwed(orgId), commissionTiers(), dueLimit(),
+    prisma.organization.findUniqueOrThrow({ where: { id: orgId }, select: { suspendedForDues: true } }),
+  ]);
+  res.json({ owed, tiers, dueLimit: limit, suspendedForDues: org.suspendedForDues });
 });
 
 operations.get("/owner/organizations/:orgId/payouts", async (req, res) => {

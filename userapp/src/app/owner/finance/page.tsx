@@ -10,14 +10,14 @@ import { useI18n } from "@/components/i18n-provider";
 import { Alert, Button, Field, PageLoading } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmt, money, pkTime, useOrg } from "@/lib/owner";
-import { addDays, downloadCsv, pkEndExclusive, pkStart, pkToday, scopeQuery, type Payouts, type Statement } from "@/lib/ops";
+import { addDays, downloadCsv, pkEndExclusive, pkStart, pkToday, scopeQuery, type Commission, type Payouts, type Statement } from "@/lib/ops";
 import type { MessageKey } from "@/i18n/messages";
 
 export default function FinancePage() {
   return <Finance />;
 }
 
-const TOTALS = ["rental", "fees", "extensions", "damageAwards", "refunds", "adjustments", "cash", "payouts"] as const;
+const TOTALS = ["rental", "fees", "extensions", "damageAwards", "refunds", "adjustments", "commission", "cash", "commissionPaid", "payouts"] as const;
 
 const PRESETS: [MessageKey, (today: string) => string][] = [["ov.pMonth", (d) => `${d.slice(0, 8)}01`], ["ov.p7", (d) => addDays(d, -6)], ["ov.p30", (d) => addDays(d, -29)], ["fin.p90", (d) => addDays(d, -89)]];
 
@@ -35,6 +35,7 @@ function Finance() {
   const s = useQuery({ queryKey: ["statement", query], enabled: !!query, queryFn: () => api<Statement>(`/owner/statements?${query}`) });
   const isOwner = org?.role === "OWNER";
   const payouts = useQuery({ queryKey: ["payouts", org?.id], enabled: !!org && isOwner, queryFn: () => api<Payouts>(`/owner/organizations/${org!.id}/payouts`) });
+  const fee = useQuery({ queryKey: ["commission", org?.id], enabled: !!org && isOwner, queryFn: () => api<Commission>(`/owner/organizations/${org!.id}/commission`) });
   const acct = useQuery({ queryKey: ["payout-account", org?.id], enabled: !!org && isOwner, queryFn: () => api<{ last4: string } | null>(`/owner/organizations/${org!.id}/payout-account`) });
 
   if (isPending) return <PageLoading label={t("common.loading")} />;
@@ -129,6 +130,27 @@ function Finance() {
                   <Badge dot tone={statusTone(p.status)}>{t(`pst.${p.status}` as MessageKey)}</Badge>
                 </li>
               ))}
+            </ul>
+          </Panel>
+        )}
+        {isOwner && fee.data && (
+          <Panel id="commission" title={t("cm.rates")} description={t("cm.ratesLead")}>
+            <div className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-canvas p-4 ring-1 ring-line">
+              <span><span className="block text-sm font-semibold">{t("cm.owed")}</span><span className="text-xs text-muted">{t("cm.owedHint")}</span></span>
+              <bdi className={`shrink-0 whitespace-nowrap font-heading text-lg font-extrabold tabular-nums ${fee.data.owed > 0 ? "text-danger" : ""}`}>{money(fee.data.owed)}</bdi>
+            </div>
+            {fee.data.dueLimit > 0 && <p className="mb-2 text-xs text-muted">{fmt(t("cm.limitNote"), { limit: money(fee.data.dueLimit) })}</p>}
+            <ul className="divide-y divide-line text-sm">
+              {fee.data.tiers.map((tier, i) => {
+                const next = fee.data.tiers[i + 1];
+                const range = next ? fmt(t("cm.rangeTo"), { from: money(tier.minRate), to: money(next.minRate - 100) }) : fmt(t("cm.rangeUp"), { from: money(tier.minRate) });
+                return (
+                  <li key={tier.minRate} className="flex items-center justify-between gap-3 py-3">
+                    <span className="text-muted"><bdi>{range}</bdi></span>
+                    <span className="font-semibold tabular-nums" dir="ltr">{tier.percentBps / 100}%</span>
+                  </li>
+                );
+              })}
             </ul>
           </Panel>
         )}
